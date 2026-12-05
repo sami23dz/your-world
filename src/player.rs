@@ -17,6 +17,9 @@ pub struct Terrain {
     material: Handle<StandardMaterial>,
 }
 
+#[derive(Resource)]
+pub struct Atlas(pub Handle<Image>);
+
 #[derive(Component, Default)]
 pub struct Player {
     feet: Vec3,
@@ -42,8 +45,12 @@ pub fn setup(
     });
     let world = World::flat(&registry.layers);
     let ground: u32 = registry.layers.iter().map(|l| l.1).sum();
+    let atlas = images.add(render::atlas(&registry.blocks));
+    commands.insert_resource(Atlas(atlas.clone()));
     let material = materials.add(StandardMaterial {
-        base_color_texture: Some(images.add(render::atlas(&registry.blocks))),
+        base_color_texture: Some(atlas),
+        // Holes in leaves are cut out, which is much cheaper than blending.
+        alpha_mode: AlphaMode::Mask(0.5),
         // Face shading is baked into vertex colors: cheap on phones.
         unlit: true,
         ..default()
@@ -168,8 +175,9 @@ pub fn edit_blocks(
         }
         terrain.world.set(cell, id);
         // Redraw this chunk, and neighbours if the block sits on their border.
-        for offset in [IVec3::ZERO, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
-            let n = cell + offset;
+        // (Corner shadows reach diagonal neighbours too.)
+        for (dx, dz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            let n = cell + IVec3::new(dx, 0, dz);
             if World::inside(n) {
                 let index = (n.z / CHUNK * CHUNKS + n.x / CHUNK) as usize;
                 terrain.dirty[index] = true;
@@ -194,7 +202,7 @@ pub fn rebuild_chunks(
         let mut entity = commands.entity(terrain.chunks[index]);
         // The old bounding box would be stale, so let Bevy compute a new one.
         entity.remove::<(Mesh3d, bevy::camera::primitives::Aabb)>();
-        if let Some(mesh) = render::chunk_mesh(&terrain.world, cx, cz, blocks.0.len()) {
+        if let Some(mesh) = render::chunk_mesh(&terrain.world, cx, cz, &blocks.0) {
             entity.insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(terrain.material.clone())));
         }
     }

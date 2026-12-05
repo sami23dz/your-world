@@ -192,6 +192,7 @@ pub fn build_hud(
     window: Single<&Window>,
     old: Query<Entity, With<Hud>>,
     registry: Res<crate::Blocks>,
+    atlas: Res<crate::player::Atlas>,
     mut last: Local<Vec2>,
 ) {
     let screen = Vec2::new(window.width(), window.height());
@@ -223,8 +224,7 @@ pub fn build_hud(
             ));
         }
         let left = (screen.x - registry.0.len() as f32 * SLOT) * 0.5;
-        for (index, block) in registry.0.iter().enumerate() {
-            let [_, r, g, b] = block.top.to_be_bytes();
+        for index in 0..registry.0.len() {
             hud.spawn((
                 Slot(index),
                 Node {
@@ -237,8 +237,11 @@ pub fn build_hud(
                     border_radius: BorderRadius::all(px(8)),
                     ..default()
                 },
-                BackgroundColor(Color::srgb_u8(r, g, b)),
                 BorderColor::all(INK),
+            ))
+            .with_child((
+                ImageNode::new(atlas.0.clone()).with_rect(crate::render::tile_rect(index, 1)),
+                Node { width: percent(100), height: percent(100), ..default() },
             ));
         }
         // Crosshair.

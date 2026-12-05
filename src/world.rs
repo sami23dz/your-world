@@ -55,6 +55,14 @@ impl World {
         }
     }
 
+    /// How open a face corner is: 0 (tucked in) to 3 (fully open).
+    /// `front` is the empty cell the face looks into.
+    pub fn corner_openness(&self, front: IVec3, side_a: IVec3, side_b: IVec3) -> usize {
+        let full = |p| (self.get(p) != 0) as usize;
+        let (a, b) = (full(front + side_a), full(front + side_b));
+        if a == 1 && b == 1 { 0 } else { 3 - a - b - full(front + side_a + side_b) }
+    }
+
     /// The edges and floor of this test world act as walls.
     fn solid(&self, p: IVec3) -> bool {
         p.x < 0 || p.z < 0 || p.x >= WIDTH || p.z >= WIDTH || p.y < 0 || self.get(p) != 0
@@ -162,6 +170,17 @@ mod tests {
 
     fn world() -> World {
         World::flat(&[(1, 4)])
+    }
+
+    #[test]
+    fn corners_darken_next_to_blocks() {
+        let mut w = world();
+        let front = IVec3::new(5, 4, 5);
+        assert_eq!(w.corner_openness(front, IVec3::X, IVec3::Z), 3);
+        w.set(front + IVec3::X, 1);
+        assert_eq!(w.corner_openness(front, IVec3::X, IVec3::Z), 2);
+        w.set(front + IVec3::Z, 1);
+        assert_eq!(w.corner_openness(front, IVec3::X, IVec3::Z), 0);
     }
 
     #[test]

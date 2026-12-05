@@ -6,7 +6,10 @@ pub struct BlockType {
     pub top: u32,
     pub side: u32,
     pub bottom: u32,
+    pub pattern: u32,
 }
+
+pub const LEAVES: u32 = 5;
 
 /// Everything mods registered. Block id 0 is air, id N is `blocks[N - 1]`.
 #[derive(Default, Debug)]
@@ -28,7 +31,7 @@ pub fn run_mod(source: &str) -> Result<Registry, Error> {
     linker.func_wrap(
         "game",
         "block",
-        |mut caller: Caller<'_, Registry>, ptr: u32, len: u32, top: u32, side: u32, bottom: u32| -> u32 {
+        |mut caller: Caller<'_, Registry>, ptr: u32, len: u32, top: u32, side: u32, bottom: u32, pattern: u32| -> u32 {
             let memory = caller.get_export("memory").and_then(|e| e.into_memory());
             let name = memory.and_then(|m| {
                 let end = (ptr as usize).checked_add(len as usize)?;
@@ -38,7 +41,7 @@ pub fn run_mod(source: &str) -> Result<Registry, Error> {
             let blocks = &mut caller.data_mut().blocks;
             match name {
                 Some(name) if blocks.len() < 255 => {
-                    blocks.push(BlockType { name, top, side, bottom });
+                    blocks.push(BlockType { name, top, side, bottom, pattern });
                     blocks.len() as u32
                 }
                 _ => 0,
