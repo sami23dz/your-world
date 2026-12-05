@@ -1,0 +1,27 @@
+;; The base game is a mod: it registers the blocks and the flat world layers.
+;; block(name_ptr, name_len, top_rgb, side_rgb, bottom_rgb) -> block id
+;; layer(block_id, thickness)  -- stacked from the bottom up
+(module
+  (import "game" "block" (func $block (param i32 i32 i32 i32 i32) (result i32)))
+  (import "game" "layer" (func $layer (param i32 i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0)  "grass")
+  (data (i32.const 8)  "dirt")
+  (data (i32.const 16) "stone")
+  (data (i32.const 24) "wood")
+  (data (i32.const 32) "leaves")
+  (func (export "init")
+    (local $grass i32) (local $dirt i32) (local $stone i32)
+    (local.set $grass (call $block (i32.const 0) (i32.const 5)
+      (i32.const 0x6cc24a) (i32.const 0x8a6a42) (i32.const 0x8a5a36)))
+    (local.set $dirt (call $block (i32.const 8) (i32.const 4)
+      (i32.const 0x8a5a36) (i32.const 0x8a5a36) (i32.const 0x8a5a36)))
+    (local.set $stone (call $block (i32.const 16) (i32.const 5)
+      (i32.const 0x8e929c) (i32.const 0x8e929c) (i32.const 0x8e929c)))
+    (drop (call $block (i32.const 24) (i32.const 4)
+      (i32.const 0xc79a5b) (i32.const 0x7a5230) (i32.const 0xc79a5b)))
+    (drop (call $block (i32.const 32) (i32.const 6)
+      (i32.const 0x3f9b4b) (i32.const 0x3f9b4b) (i32.const 0x3f9b4b)))
+    (call $layer (local.get $stone) (i32.const 8))
+    (call $layer (local.get $dirt) (i32.const 3))
+    (call $layer (local.get $grass) (i32.const 1))))
