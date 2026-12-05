@@ -1,0 +1,29 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.sami.yourworld'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "dev.sami.yourworld"
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName "0.1"
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    // Must match the android-activity crate used by Bevy.
+    implementation 'androidx.games:games-activity:4.4.0'
+}
