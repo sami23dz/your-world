@@ -20,8 +20,12 @@ const TILE: u32 = 32;
 const CORNER_SHADE: [f32; 4] = [0.4, 0.54, 0.72, 1.0];
 
 fn noise(x: u32, y: u32, seed: u32) -> f32 {
-    let mut n = x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263) ^ seed.wrapping_mul(2_246_822_519);
-    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+    let mut n = x
+        .wrapping_mul(0x27d4_eb2d)
+        .wrapping_add(y.wrapping_mul(0x1656_67b1))
+        .wrapping_add(seed.wrapping_mul(0x9e37_79b9));
+    n = (n ^ (n >> 15)).wrapping_mul(0x85eb_ca6b);
+    n = (n ^ (n >> 13)).wrapping_mul(0xc2b2_ae35);
     ((n ^ (n >> 16)) & 255) as f32 / 255.0
 }
 
@@ -29,101 +33,100 @@ fn hex(color: u32) -> [f32; 3] {
     [16, 8, 0].map(|shift| ((color >> shift) & 255) as f32)
 }
 
-/// Smooth noise, 0..1, that wraps at the tile edge. `w` and `h` are the size
-/// of one bump in pixels and must divide 32.
-fn soft(x: u32, y: u32, w: u32, h: u32, seed: u32) -> f32 {
-    let (gx, gy) = (x / w, y / h);
-    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let tx = ease((x % w) as f32 / w as f32);
-    let ty = ease((y % h) as f32 / h as f32);
-    let v = |dx, dy| noise((gx + dx) % (TILE / w), (gy + dy) % (TILE / h), seed);
-    let top = v(0, 0) + (v(1, 0) - v(0, 0)) * tx;
-    let bottom = v(0, 1) + (v(1, 1) - v(0, 1)) * tx;
-    top + (bottom - top) * ty
-}
+/// Textures are drawn on a 16 x 16 grid of crisp 2 x 2 pixels.
+const GRID: u32 = 16;
 
-/// Snaps shading to a few flat tones, for a clean pixel-art look.
-fn tones(shade: f32) -> f32 {
-    (shade * 25.0).round() / 25.0
+/// Picks one of a few flat tones by chance, with `cluster` pulling
+/// neighbouring pixels together so the grain has shapes, not static.
+fn tone<const N: usize>(tones: [f32; N], x: u32, y: u32, seed: u32, cluster: (u32, u32), weight: f32) -> f32 {
+    let (w, h) = cluster;
+    let near = noise(x / w, (y + noise(x / w, 0, seed + 5).round() as u32) / h % (GRID / h), seed + 3);
+    let own = noise(x, y, seed);
+    let v = own * (1.0 - weight) + near * weight;
+    // Mixing two random values bunches them in the middle; spread them again.
+    let v = ((v - 0.5) * (1.0 + weight) + 0.5).clamp(0.0, 0.999);
+    tones[(v * N as f32) as usize]
 }
 
 /// Color and alpha of one texture pixel. `face`: 0 top, 1 side, 2 bottom.
-fn pixel(block: &BlockType, face: usize, x: u32, y: u32, seed: u32) -> ([f32; 3], u8) {
+fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 3], u8) {
+    let (x, y) = (px * GRID / TILE, py * GRID / TILE);
     let base = hex([block.top, block.side, block.bottom][face]);
-    // Broad gentle patches plus a faint grain: shared by most blocks.
-    let broad = soft(x, y, 8, 8, seed) - 0.5;
-    let fine = soft(x, y, 2, 2, seed + 1) - 0.5;
-    let calm = 1.0 + broad * 0.10 + fine * 0.07;
+    let soil = |color: u32| {
+        let shade = tone([0.74, 0.86, 0.97, 1.0, 1.08, 1.2], x, y, 71, (2, 2), 0.35);
+        (hex(color), shade)
+    };
     let mut alpha = 255;
     let (color, shade) = match block.pattern {
-        // Grass: an even lawn; the sides are dirt with a neat overhang.
+        // Grass: a lively lawn; the sides are soil with a ragged overhang.
         1 => {
-            let blade = soft(x, y, 1, 4, seed + 3) - 0.5;
-            let lawn = 1.0 + broad * 0.08 + blade * 0.11;
-            let fringe = 6 + (soft(x, 0, 4, 32, 41) * 4.0) as u32;
+            let lawn = tone([0.82, 0.91, 0.98, 1.04, 1.13], x, y, seed + 3, (1, 2), 0.4);
+            let fringe = 2 + (noise(x, 0, 41) * 3.2) as u32;
             if face == 0 {
                 (base, lawn)
             } else if face == 1 && y < fringe {
-                (hex(block.top), if y + 1 == fringe { 0.84 } else { lawn })
+                (hex(block.top), lawn)
             } else {
-                // The same soil as dirt, shaded just under the grass.
-                let under = if face == 1 && y < fringe + 2 { 0.82 } else { 1.0 };
-                (hex(block.bottom), calm * under)
+                let (color, shade) = soil(block.bottom);
+                (color, if face == 1 && y == fringe { shade * 0.72 } else { shade })
             }
         }
-        // Dirt: soft soil with a few small stones.
+        // Dirt: grainy soil with a few pale pebbles.
         2 => {
-            let speck = noise(x / 2, y / 2, seed + 11);
-            let stone = if speck > 0.95 { 1.11 } else if speck < 0.04 { 0.89 } else { 1.0 };
-            (base, calm * stone)
+            if noise(x, y, seed + 11) > 0.955 {
+                ([150.0, 138.0, 124.0], 1.0)
+            } else {
+                soil(block.side)
+            }
         }
-        // Stone: smooth grey with faint flat streaks.
+        // Stone: short flat chips of a few close greys.
         3 => {
-            let streak = soft(x, y, 8, 2, seed + 17) - 0.5;
-            (base, 1.0 + broad * 0.09 + streak * 0.10 + fine * 0.03)
+            let shade = tone([0.86, 0.94, 1.0, 1.0, 1.07], x, y, seed + 17, (4, 1), 0.75);
+            let crack = noise(x / 3, y, seed + 18) > 0.92;
+            (base, if crack { 0.8 } else { shade })
         }
-        // Wood: even upright bark; rings on the cut ends.
+        // Wood: broken upright bark; rings on the cut ends.
         4 => {
             if face == 1 {
-                let bend = (soft(0, y, 32, 8, seed + 19) * 2.0) as u32;
-                let ridge = match (x + bend) % 8 {
-                    0 => 0.78,
-                    1 => 1.08,
-                    7 => 0.90,
-                    _ => 1.0,
-                };
-                (base, ridge * (1.0 + (soft(x, y, 2, 8, seed) - 0.5) * 0.12))
+                let strip = [0.76, 1.0, 1.1, 0.9][((x + (noise(0, y / 5, seed) * 1.6) as u32) % 4) as usize];
+                let chip = tone([0.84, 0.95, 1.0, 1.1], x, y, seed + 19, (1, 4), 0.7);
+                (base, strip * chip)
             } else {
-                let middle = Vec2::new(x as f32 - 15.5, y as f32 - 15.5);
-                let square = middle.abs().max_element();
-                if square > 13.0 {
-                    (hex(block.side), 0.95 + fine * 0.1)
+                let ring = (x as i32 * 2 - 15).abs().max((y as i32 * 2 - 15).abs());
+                let grain = 0.96 + noise(x, y, seed) * 0.08;
+                if ring >= 13 {
+                    (hex(block.side), tone([0.8, 0.95, 1.08], x, y, seed, (1, 2), 0.5))
                 } else {
-                    let ring = (middle.length() + square) * 0.5;
-                    (base, if ring as u32 % 5 == 4 { 0.85 } else { 1.0 + fine * 0.05 })
+                    (base, grain * if ring % 4 == 3 { 0.78 } else { 1.02 })
                 }
             }
         }
-        // Leaves: small rounded clusters in three tones, with a few gaps.
+        // Leaves: many small leaves, lit and shaded, with small gaps.
         5 => {
-            let clump = soft(x, y, 4, 4, seed + 29);
-            let leaf = noise(x / 2, y / 2, seed + 31);
-            let mix = clump * 0.6 + leaf * 0.4;
-            if mix < 0.31 {
+            let v = noise(x, y, seed + 31) * 0.65 + noise(x / 2, y / 2, seed + 29) * 0.35;
+            if v < 0.29 {
                 alpha = 0;
             }
-            let tone = if mix > 0.66 { 1.17 } else if mix > 0.45 { 1.0 } else { 0.82 };
-            (base, tone)
+            let shade = if v < 0.42 {
+                0.68
+            } else if v < 0.55 {
+                0.86
+            } else if v < 0.68 {
+                1.02
+            } else {
+                1.22
+            };
+            (base, shade)
         }
-        // Water: calm, with soft long ripples.
+        // Water: short bright and dark ripples.
         6 => {
-            alpha = 170;
-            (base, 1.0 + (soft(x, y, 16, 4, seed) - 0.5) * 0.16)
+            alpha = 175;
+            (base, tone([0.93, 0.98, 1.0, 1.0, 1.08], x, y, seed, (4, 1), 0.8))
         }
-        // Sand and anything else: very fine, quiet grain.
-        _ => (base, 1.0 + broad * 0.05 + fine * 0.06),
+        // Sand and anything else: fine even grain.
+        _ => (base, tone([0.91, 0.97, 1.0, 1.03, 1.07], x, y, seed, (2, 1), 0.2)),
     };
-    (color.map(|c| (c * tones(shade)).min(255.0)), alpha)
+    (color.map(|c| (c * shade).min(255.0)), alpha)
 }
 
 /// One row per block, three columns: top, side, bottom.
