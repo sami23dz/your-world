@@ -7080,7 +7080,7 @@ dependencies = [
 
 [[package]]
 name = "yourworld"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "bevy",
  "wasmtime",

@@ -1,4 +1,4 @@
-//! 32x32 placeholder textures and chunk meshes.
+//! 16x16 placeholder textures and chunk meshes.
 
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use bevy::{
 use crate::mods::{BlockType, LEAVES, WATER};
 use crate::world::{CHUNK, Chunk};
 
-const TILE: u32 = 32;
+const TILE: u32 = 16;
 const CORNER_SHADE: [f32; 4] = [0.4, 0.54, 0.72, 1.0];
 
 fn noise(x: u32, y: u32, seed: u32) -> f32 {
@@ -33,7 +33,7 @@ fn hex(color: u32) -> [f32; 3] {
     [16, 8, 0].map(|shift| ((color >> shift) & 255) as f32)
 }
 
-/// Textures are drawn on a 16 x 16 grid of crisp 2 x 2 pixels.
+/// Textures are drawn on a 16 x 16 grid.
 const GRID: u32 = 16;
 
 /// Picks one of a few flat tones by chance, with `cluster` pulling
