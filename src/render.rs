@@ -1,5 +1,7 @@
 //! 32x32 placeholder textures and chunk meshes.
 
+use std::sync::Arc;
+
 use bevy::{
     asset::RenderAssetUsages,
     image::ImageSampler,
@@ -8,8 +10,8 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
-use crate::mods::{BlockType, LEAVES};
-use crate::world::{CHUNK, HEIGHT, World};
+use crate::mods::{BlockType, LEAVES, WATER};
+use crate::world::{CHUNK, Chunk};
 
 const TILE: u32 = 32;
 const CORNER_SHADE: [f32; 4] = [0.4, 0.54, 0.72, 1.0];
@@ -124,6 +126,12 @@ fn pixel(block: &BlockType, face: usize, x: u32, y: u32, seed: u32) -> ([f32; 3]
                 (base, 0.55)
             }
         }
+        // Water: soft horizontal ripples, partly clear.
+        6 => {
+            alpha = 170;
+            let wave = noise((x + y / 3 * 5) / 7 % 4, y / 3, seed);
+            (base, if wave > 0.75 { 1.25 } else { 0.95 + patch * 0.08 })
+        }
         _ => (base, 0.86 + patch * 0.18 + noise(x / 2, y / 2, seed + 99) * 0.1),
     };
     (color.map(|c| (c * shade * grain).min(255.0)), alpha)
@@ -171,28 +179,92 @@ const FACES: [([i32; 3], u32, f32, [[f32; 3]; 4]); 6] = [
     ([0, 0, -1], 1, 0.85, [[1., 0., 0.], [0., 0., 0.], [0., 1., 0.], [1., 1., 0.]]),
 ];
 
-/// Only faces that touch air are drawn. Returns None for an empty chunk.
-pub fn chunk_mesh(world: &World, cx: i32, cz: i32, blocks: &[BlockType]) -> Option<Mesh> {
-    let (mut positions, mut normals, mut uvs, mut colors, mut indices) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+/// A chunk and its eight neighbours, enough to mesh it without the world.
+pub struct Area {
+    /// Row by row, starting north-west; index 4 is the chunk being meshed.
+    pub chunks: [Arc<Chunk>; 9],
+}
+
+impl Area {
+    /// x and z are local to the middle chunk, from -16 to 31.
+    fn get(&self, p: IVec3) -> u8 {
+        let index = (p.z.div_euclid(CHUNK) + 1) * 3 + p.x.div_euclid(CHUNK) + 1;
+        self.chunks[index as usize].get(p.x.rem_euclid(CHUNK), p.y, p.z.rem_euclid(CHUNK))
+    }
+}
+
+/// How open a face corner is: 0 (tucked in) to 3 (fully open).
+fn corner_openness(a: bool, b: bool, diagonal: bool) -> usize {
+    if a && b { 0 } else { 3 - a as usize - b as usize - diagonal as usize }
+}
+
+#[derive(Default)]
+struct Builder {
+    positions: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    colors: Vec<[f32; 4]>,
+    indices: Vec<u32>,
+}
+
+impl Builder {
+    fn mesh(self) -> Option<Mesh> {
+        if self.positions.is_empty() {
+            return None;
+        }
+        Some(
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+                .with_inserted_indices(Indices::U32(self.indices)),
+        )
+    }
+}
+
+/// Solid and water meshes, in chunk-local coordinates.
+pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> [Option<Mesh>; 2] {
     let rows = blocks.len().max(1) as f32;
-    // Air and leaves do not hide what is behind them.
-    let see_through = |id: u8| id == 0 || blocks.get(id as usize - 1).is_some_and(|b| b.pattern == LEAVES);
-    for y in 0..HEIGHT {
-        for z in cz * CHUNK..(cz + 1) * CHUNK {
-            for x in cx * CHUNK..(cx + 1) * CHUNK {
+    let pattern = |id: u8| (id as usize).checked_sub(1).and_then(|i| blocks.get(i)).map(|b| b.pattern);
+    // Air, leaves and water do not hide what is behind them.
+    let see_through = |id: u8| matches!(pattern(id), None | Some(LEAVES) | Some(WATER));
+    // Ground that blocks daylight (trees do not).
+    let ground = |id: u8| !see_through(id) && pattern(id) != Some(4);
+
+    let chunk = &area.chunks[4];
+    let mut sky = [[0; 16]; 16];
+    for (z, row) in sky.iter_mut().enumerate() {
+        for (x, top) in row.iter_mut().enumerate() {
+            *top = (0..chunk.top).rev().find(|&y| ground(chunk.get(x as i32, y, z as i32))).unwrap_or(0);
+        }
+    }
+
+    let mut parts = [Builder::default(), Builder::default()];
+    let light_table: [f32; 256] = std::array::from_fn(|i| Color::srgb(i as f32 / 255.0, 0.0, 0.0).to_linear().red);
+    for y in 0..chunk.top {
+        for z in 0..CHUNK {
+            for x in 0..CHUNK {
                 let cell = IVec3::new(x, y, z);
-                let id = world.get(cell);
+                let id = area.get(cell);
                 if id == 0 {
                     continue;
                 }
+                let water = pattern(id) == Some(WATER);
                 for (normal, column, light, corners) in FACES {
                     let n = IVec3::from_array(normal);
+                    let next = area.get(cell + n);
+                    let hidden = if water { next == id || !see_through(next) } else { !see_through(next) };
                     // The underside of the world is never seen.
-                    if !see_through(world.get(cell + n)) || (y == 0 && n.y < 0) {
+                    if hidden || (y == 0 && n.y < 0) {
                         continue;
                     }
-                    let start = positions.len() as u32;
+                    let front = cell + n;
+                    // Deeper under the ground is darker, but never black.
+                    let (sx, sz) = (front.x.clamp(0, 15) as usize, front.z.clamp(0, 15) as usize);
+                    let depth = (sky[sz][sx] - front.y).max(0) as f32;
+                    let daylight = (1.0 - depth / 14.0).max(0.3);
+
+                    let part = &mut parts[water as usize];
+                    let start = part.positions.len() as u32;
                     // Inset so neighbouring tiles never bleed in.
                     let (u0, u1) = ((column as f32 + 0.002) / 3.0, (column as f32 + 0.998) / 3.0);
                     let (v0, v1) = (((id - 1) as f32 + 0.002) / rows, ((id - 1) as f32 + 0.998) / rows);
@@ -206,14 +278,23 @@ pub fn chunk_mesh(world: &World, cx: i32, cz: i32, blocks: &[BlockType]) -> Opti
                             side
                         });
                         let (a, b) = (sides.next().unwrap_or_default(), sides.next().unwrap_or_default());
-                        open[i] = world.corner_openness(cell + n, a, b);
-
-                        positions.push((cell.as_vec3() + Vec3::from_array(*corner)).to_array());
-                        normals.push(n.as_vec3().to_array());
-                        uvs.push(uv);
-                        let shade = light * CORNER_SHADE[open[i]];
-                        let linear = Color::srgb(shade, shade, shade).to_linear();
-                        colors.push([linear.red, linear.green, linear.blue, 1.0]);
+                        if !water {
+                            let full = |p| {
+                                let id = area.get(p);
+                                id != 0 && pattern(id) != Some(WATER)
+                            };
+                            open[i] = corner_openness(full(front + a), full(front + b), full(front + a + b));
+                        }
+                        let mut position = cell.as_vec3() + Vec3::from_array(*corner);
+                        // The water surface sits a little below the block edge.
+                        if water && corner[1] > 0.5 && area.get(cell + IVec3::Y) != id {
+                            position.y -= 0.12;
+                        }
+                        part.positions.push(position.to_array());
+                        part.uvs.push(uv);
+                        let shade = light * CORNER_SHADE[open[i]] * daylight;
+                        let linear = light_table[(shade * 255.0) as usize];
+                        part.colors.push([linear, linear, linear, 1.0]);
                     }
                     // Split the quad along the diagonal that keeps shadows even.
                     let order = if open[0] + open[2] >= open[1] + open[3] {
@@ -221,27 +302,38 @@ pub fn chunk_mesh(world: &World, cx: i32, cz: i32, blocks: &[BlockType]) -> Opti
                     } else {
                         [1, 2, 3, 1, 3, 0]
                     };
-                    indices.extend(order.map(|i| start + i));
+                    part.indices.extend(order.map(|i| start + i));
                 }
             }
         }
     }
-    if positions.is_empty() {
-        return None;
-    }
-    Some(
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-            .with_inserted_indices(Indices::U32(indices)),
-    )
+    parts.map(Builder::mesh)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corners_darken_next_to_blocks() {
+        assert_eq!(corner_openness(false, false, false), 3);
+        assert_eq!(corner_openness(true, false, false), 2);
+        assert_eq!(corner_openness(true, true, false), 0);
+    }
+
+    #[test]
+    fn meshes_a_generated_chunk_with_water_separate() {
+        let blocks = crate::mods::base_mod().unwrap().blocks;
+        let mut chunk = Chunk::empty();
+        chunk.set(4, 4, 4, 3);
+        chunk.set(8, 4, 8, 7);
+        let empty = Arc::new(Chunk::empty());
+        let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
+        chunks[4] = Arc::new(chunk);
+        let [solid, water] = chunk_mesh(&Area { chunks }, &blocks);
+        assert_eq!(solid.unwrap().count_vertices(), 24);
+        assert_eq!(water.unwrap().count_vertices(), 24);
+    }
 
     #[test]
     fn only_leaves_have_holes() {

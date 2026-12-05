@@ -148,7 +148,7 @@ pub fn read_input(
         intent.held[action as usize] |= keys.pressed(key);
         tapped[action as usize] |= keys.just_pressed(key);
     }
-    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5];
+    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7];
     for (index, key) in digits.into_iter().enumerate().take(slots) {
         if keys.just_pressed(key) {
             intent.selected = index;
@@ -284,7 +284,7 @@ mod tests {
                 let (cb, rb) = button(b, screen);
                 assert!(ca.distance(cb) > ra + rb, "{a:?} overlaps {b:?}");
             }
-            assert!(slot_at(ca, screen, 5).is_none());
+            assert!(slot_at(ca, screen, 7).is_none());
         }
         assert!(matches!(role_for(stick_center(screen), screen, 5), Some(Role::Stick)));
         assert!(matches!(role_for(Vec2::new(500.0, 150.0), screen, 5), Some(Role::Look)));

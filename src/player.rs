@@ -1,24 +1,26 @@
-//! The first-person player and the world's chunk entities.
+//! The first-person player.
 
-use bevy::prelude::*;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bevy::{
+    diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
+    prelude::*,
+};
 
 use crate::controls::{Action, Intent};
-use crate::world::{CHUNK, CHUNKS, CROUCH_HEIGHT, STAND_HEIGHT, WIDTH, World};
-use crate::{Blocks, mods, render};
+use crate::stream::{Terrain, VIEW};
+use crate::world::{CHUNK, CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
+use crate::{Blocks, generate::Generator, mods, render};
 
 const REACH: f32 = 6.0;
 const REPEAT: f32 = 0.25;
-
-#[derive(Resource)]
-pub struct Terrain {
-    world: World,
-    chunks: Vec<Entity>,
-    dirty: Vec<bool>,
-    material: Handle<StandardMaterial>,
-}
+const SKY: Color = Color::srgb(0.55, 0.77, 0.97);
 
 #[derive(Resource)]
 pub struct Atlas(pub Handle<Image>);
+
+#[derive(Component)]
+pub struct Status;
 
 #[derive(Component, Default)]
 pub struct Player {
@@ -43,36 +45,52 @@ pub fn setup(
         commands.spawn(Text::new(format!("Base mod FAILED: {error:?}")));
         mods::Registry::default()
     });
-    let world = World::flat(&registry.layers);
-    let ground: u32 = registry.layers.iter().map(|l| l.1).sum();
+    // A new world every launch. YW_SEED repeats one on desktop.
+    let seed = std::env::var("YW_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| {
+            SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 % 1_000_000_000)
+        });
+    info!("World seed {seed}");
+    let generator = Generator::new(seed, &registry);
+    let spawn = generator.spawn();
+
     let atlas = images.add(render::atlas(&registry.blocks));
     commands.insert_resource(Atlas(atlas.clone()));
-    let material = materials.add(StandardMaterial {
-        base_color_texture: Some(atlas),
+    // Face shading is baked into vertex colors (unlit): cheap on phones.
+    let solid = materials.add(StandardMaterial {
+        base_color_texture: Some(atlas.clone()),
         // Holes in leaves are cut out, which is much cheaper than blending.
         alpha_mode: AlphaMode::Mask(0.5),
-        // Face shading is baked into vertex colors: cheap on phones.
         unlit: true,
         ..default()
     });
-    let count = (CHUNKS * CHUNKS) as usize;
-    let chunks = (0..count).map(|_| commands.spawn(Transform::default()).id()).collect();
-    commands.insert_resource(Terrain { world, chunks, dirty: vec![true; count], material });
+    let water = materials.add(StandardMaterial {
+        base_color_texture: Some(atlas),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    commands.insert_resource(Terrain::new(generator, registry.id("water"), [solid, water]));
     commands.insert_resource(Blocks(registry.blocks));
 
     let player = Player {
-        feet: Vec3::new(WIDTH as f32 / 2.0 + 0.5, ground as f32, WIDTH as f32 / 2.0 + 0.5),
-        pitch: -0.35,
+        feet: spawn.as_vec3() + Vec3::new(0.5, 0.0, 0.5),
+        pitch: -0.1,
         height: STAND_HEIGHT,
         since_jump_tap: 1.0,
         ..default()
     };
+    let far = (VIEW * CHUNK) as f32;
     commands.spawn((
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { fov: 70f32.to_radians(), ..default() }),
         DistanceFog {
-            color: Color::srgb(0.55, 0.77, 0.97),
-            falloff: FogFalloff::Linear { start: 40.0, end: 110.0 },
+            color: SKY,
+            falloff: FogFalloff::Linear { start: far * 0.55, end: far * 0.98 },
             ..default()
         },
         Transform::from_translation(player.feet + Vec3::Y * 1.6),
@@ -81,6 +99,38 @@ pub fn setup(
         Msaa::Off,
         player,
     ));
+    commands.spawn((
+        Status,
+        Text::default(),
+        TextFont { font_size: FontSize::Px(13.0), ..default() },
+        TextShadow::default(),
+        Node { position_type: PositionType::Absolute, top: px(10), left: px(40), ..default() },
+    ));
+}
+
+pub fn show_status(
+    time: Res<Time>,
+    mut wait: Local<f32>,
+    diagnostics: Res<DiagnosticsStore>,
+    terrain: Res<Terrain>,
+    player: Single<&Player>,
+    mut text: Single<&mut Text, With<Status>>,
+) {
+    *wait -= time.delta_secs();
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.5;
+    let fps = diagnostics
+        .get(&FrameTimeDiagnosticsPlugin::FPS)
+        .and_then(|d| d.smoothed())
+        .unwrap_or(0.0);
+    let p = player.feet.floor().as_ivec3();
+    let column = terrain.generator.column(p.x, p.z);
+    text.0 = format!(
+        "Seed {}   FPS {fps:.0}\n{} {} {}   {:?}",
+        terrain.generator.seed, p.x, p.y, p.z, column.biome
+    );
 }
 
 pub fn move_player(
@@ -106,6 +156,13 @@ pub fn move_player(
             player.since_jump_tap = 0.0;
         }
     }
+    // Hold still until the ground under the player has been generated.
+    if !terrain.world.loaded(chunk_of(player.feet.floor().as_ivec3())) {
+        transform.translation = player.feet + Vec3::Y * (player.height - 0.2);
+        return;
+    }
+    let body = (player.feet + Vec3::Y * 0.6).floor().as_ivec3();
+    let swimming = !player.flying && terrain.world.get(body) == terrain.world.water;
     let jump = intent.held[Action::Jump as usize];
     let crouch = intent.held[Action::Crouch as usize];
 
@@ -115,12 +172,16 @@ pub fn move_player(
         player.height = wanted;
     }
 
-    let speed = if player.flying { 9.0 } else if player.height < STAND_HEIGHT { 2.0 } else { 4.5 };
+    let speed = if player.flying { 14.0 } else if swimming { 2.8 } else if player.height < STAND_HEIGHT { 2.0 } else { 4.5 };
     let turn = Quat::from_rotation_y(player.yaw);
     let walk = turn * Vec3::new(intent.movement.x, 0.0, -intent.movement.y) * speed;
 
     if player.flying {
-        player.fall = (jump as i32 - crouch as i32) as f32 * 7.0;
+        player.fall = (jump as i32 - crouch as i32) as f32 * 10.0;
+    } else if swimming {
+        // Sink slowly; Jump rises and is strong enough to climb out.
+        let target = if jump { 4.5 } else if crouch { -4.0 } else { -1.5 };
+        player.fall += (target - player.fall) * (dt * 8.0).min(1.0);
     } else {
         if jump && player.grounded {
             player.fall = 8.2;
@@ -170,40 +231,16 @@ pub fn edit_blocks(
             Action::Break => (hit, 0),
             _ => (front, intent.selected as u8 + 1),
         };
-        if !World::inside(cell) || (id != 0 && World::overlaps_player(cell, player.feet, player.height)) {
+        if id != 0 && World::overlaps_player(cell, player.feet, player.height) {
             continue;
         }
-        terrain.world.set(cell, id);
-        // Redraw this chunk, and neighbours if the block sits on their border.
-        // (Corner shadows reach diagonal neighbours too.)
-        for (dx, dz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
-            let n = cell + IVec3::new(dx, 0, dz);
-            if World::inside(n) {
-                let index = (n.z / CHUNK * CHUNKS + n.x / CHUNK) as usize;
-                terrain.dirty[index] = true;
-            }
-        }
+        terrain.edit(cell, id);
         break;
     }
 }
 
-pub fn rebuild_chunks(
-    mut commands: Commands,
-    mut terrain: ResMut<Terrain>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    blocks: Res<Blocks>,
-) {
-    for index in 0..terrain.chunks.len() {
-        if !terrain.dirty[index] {
-            continue;
-        }
-        terrain.dirty[index] = false;
-        let (cx, cz) = (index as i32 % CHUNKS, index as i32 / CHUNKS);
-        let mut entity = commands.entity(terrain.chunks[index]);
-        // The old bounding box would be stale, so let Bevy compute a new one.
-        entity.remove::<(Mesh3d, bevy::camera::primitives::Aabb)>();
-        if let Some(mesh) = render::chunk_mesh(&terrain.world, cx, cz, &blocks.0) {
-            entity.insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(terrain.material.clone())));
-        }
+impl Player {
+    pub fn feet(&self) -> Vec3 {
+        self.feet
     }
 }

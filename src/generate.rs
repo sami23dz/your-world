@@ -1,0 +1,453 @@
+//! Turns a seed into terrain, water, caves and trees, one chunk at a time.
+//! Everything is a pure function of the seed, so chunk order never matters.
+
+use bevy::math::{IVec2, IVec3, Vec3};
+
+use crate::mods::Registry;
+use crate::noise::{fbm, hash, noise2, noise3, unit};
+use crate::world::{CHUNK, Chunk, HEIGHT};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Biome {
+    Ocean,
+    Plains,
+    Forest,
+    Mountains,
+}
+
+#[derive(Clone, Copy)]
+pub struct Column {
+    pub height: i32,
+    pub biome: Biome,
+}
+
+#[derive(Clone)]
+pub struct Generator {
+    pub seed: u64,
+    grass: u8,
+    dirt: u8,
+    stone: u8,
+    wood: u8,
+    leaves: u8,
+    sand: u8,
+    water: u8,
+    pub sea: i32,
+    hills: f32,
+    mountains: f32,
+    forest: f32,
+    trees: f32,
+    caves: f32,
+}
+
+fn smooth(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Size classes: grid spacing, chance, and how far a tree can reach sideways.
+#[derive(Clone, Copy, PartialEq)]
+enum Size {
+    Small,
+    House,
+    Tower,
+}
+
+const SIZES: [(Size, i32, i32); 3] = [(Size::Small, 9, 5), (Size::House, 19, 11), (Size::Tower, 72, 22)];
+
+impl Generator {
+    pub fn new(seed: u64, mods: &Registry) -> Self {
+        Generator {
+            seed,
+            grass: mods.id("grass"),
+            dirt: mods.id("dirt"),
+            stone: mods.id("stone"),
+            wood: mods.id("wood"),
+            leaves: mods.id("leaves"),
+            sand: mods.id("sand"),
+            water: mods.id("water"),
+            sea: mods.setting("sea_level", 64.0).clamp(20.0, 120.0) as i32,
+            hills: mods.setting("hill_height", 22.0).clamp(0.0, 80.0),
+            mountains: mods.setting("mountain_height", 150.0).clamp(0.0, 180.0),
+            forest: mods.setting("forest_amount", 0.5).clamp(0.0, 1.0),
+            trees: mods.setting("tree_density", 1.0).clamp(0.0, 2.0),
+            caves: mods.setting("cave_size", 1.0).clamp(0.0, 2.5),
+        }
+    }
+
+    fn salt(&self, n: u64) -> u64 {
+        self.seed.wrapping_add(n.wrapping_mul(0x2545_F491_4F6C_DD1D))
+    }
+
+    pub fn column(&self, x: i32, z: i32) -> Column {
+        let (fx, fz) = (x as f32, z as f32);
+        // Bend the coordinates so coasts and borders wander.
+        let wx = fx + fbm(self.salt(1), fx / 90.0, fz / 90.0, 3) * 38.0;
+        let wz = fz + fbm(self.salt(2), fx / 90.0, fz / 90.0, 3) * 38.0;
+        let sea = self.sea as f32;
+
+        let land = fbm(self.salt(3), wx / 700.0, wz / 700.0, 4) + 0.18;
+        let rolling = fbm(self.salt(4), wx / 150.0, wz / 150.0, 4);
+        let hilly = smooth(-0.1, 0.45, fbm(self.salt(5), wx / 380.0, wz / 380.0, 2));
+        let mut h = sea + 4.0 + rolling * 3.0 + hilly * (rolling + 0.35).max(0.0) * self.hills * 1.4;
+
+        // Lakes: shallow bowls in the lowlands.
+        let lake = smooth(0.34, 0.55, fbm(self.salt(6), wx / 110.0, wz / 110.0, 3));
+        h -= lake * (1.0 - hilly) * 13.0;
+
+        // Mountains: sharp ridges, with steps that make cliffs.
+        let range = smooth(0.12, 0.5, fbm(self.salt(7), wx / 520.0, wz / 520.0, 3));
+        if range > 0.0 {
+            let ridge = 1.0 - fbm(self.salt(8), wx / 170.0, wz / 170.0, 4).abs() * 1.8;
+            let mut rise = range * range * (0.25 + ridge.max(0.0).powi(2)) * self.mountains * 0.85;
+            let step = 17.0;
+            let terraced = (rise / step).floor() * step + smooth(0.55, 0.92, (rise / step).fract()) * step;
+            let cliffs = smooth(-0.05, 0.3, noise2(self.salt(9), wx / 130.0, wz / 130.0));
+            rise += (terraced - rise) * cliffs;
+            h += rise + fbm(self.salt(10), fx / 23.0, fz / 23.0, 3) * 5.0 * range;
+        }
+
+        // Sink into the sea away from the continents.
+        let shore = smooth(-0.22, 0.04, land);
+        let floor = sea - 22.0 + rolling * 6.0;
+        h = floor + (h - floor) * shore;
+        let height = (h.round() as i32).clamp(4, HEIGHT - 40);
+
+        let biome = if height < self.sea {
+            Biome::Ocean
+        } else if range > 0.3 && height > self.sea + 22 {
+            Biome::Mountains
+        } else {
+            // A crisp but wavy border: warped coordinates, hard threshold.
+            let jag = noise2(self.salt(11), fx / 7.0, fz / 7.0) * 0.025;
+            let wooded = fbm(self.salt(12), wx / 260.0, wz / 260.0, 3) + jag;
+            if wooded > 0.35 - self.forest * 0.7 { Biome::Forest } else { Biome::Plains }
+        };
+        Column { height, biome }
+    }
+
+    /// Is this underground cell hollow?
+    fn cave(&self, x: i32, y: i32, z: i32, column: Column) -> bool {
+        if self.caves <= 0.0 || y < 3 || y > column.height {
+            return false;
+        }
+        // Keep the sea and lake beds sealed.
+        if column.height <= self.sea + 2 && y > column.height - 7 {
+            return false;
+        }
+        let (fx, fy, fz) = (x as f32, y as f32, z as f32);
+        // Only a few places break through to the surface.
+        if y > column.height - 6 && noise2(self.salt(20), fx / 45.0, fz / 45.0) < 0.35 {
+            return false;
+        }
+        let a = noise3(self.salt(21), fx / 34.0, fy / 22.0, fz / 34.0);
+        let b = noise3(self.salt(22), fx / 34.0, fy / 22.0, fz / 34.0);
+        let tunnel = a * a + b * b < 0.012 * self.caves;
+        tunnel || (y < self.sea - 14 && noise3(self.salt(23), fx / 55.0, fy / 28.0, fz / 55.0) > 0.62 / self.caves.sqrt())
+    }
+
+    pub fn chunk(&self, pos: IVec2) -> Chunk {
+        let mut chunk = Chunk::empty();
+        let origin = pos * CHUNK;
+        for lz in 0..CHUNK {
+            for lx in 0..CHUNK {
+                let (x, z) = (origin.x + lx, origin.y + lz);
+                let column = self.column(x, z);
+                let h = column.height;
+                // How much the ground drops next door: steep ground shows rock.
+                let steep = [(2, 0), (-2, 0), (0, 2), (0, -2)]
+                    .iter()
+                    .map(|(dx, dz)| (h - self.column(x + dx, z + dz).height).abs())
+                    .max()
+                    .unwrap_or(0);
+                let rock_line = self.sea + 58 + (noise2(self.salt(13), x as f32 / 9.0, z as f32 / 9.0) * 7.0) as i32;
+                let bare = column.biome == Biome::Mountains && (steep >= 4 || h > rock_line);
+                let beach = h <= self.sea + 1;
+                for y in 0..=h.max(self.sea - 1) {
+                    let id = if y > h {
+                        self.water
+                    } else if self.cave(x, y, z, column) {
+                        0
+                    } else if bare || y < h - 3 {
+                        self.stone
+                    } else if beach {
+                        self.sand
+                    } else if y < h {
+                        self.dirt
+                    } else {
+                        self.grass
+                    };
+                    chunk.set(lx, y, lz, id);
+                }
+            }
+        }
+        self.plant(pos, &mut chunk);
+        chunk
+    }
+
+    /// The tree rooted in one grid square of a size class, if any.
+    fn tree_in(&self, class: usize, gx: i32, gz: i32) -> Option<IVec3> {
+        let (size, spacing, _) = SIZES[class];
+        let salt = self.salt(40 + class as u64);
+        let jitter = |n| (unit(salt, gx, n, gz) * spacing as f32 * 0.7) as i32;
+        let (x, z) = (gx * spacing + jitter(1), gz * spacing + jitter(2));
+        let column = self.column(x, z);
+        let chance = match (column.biome, size) {
+            (Biome::Forest, Size::Small) => 0.55,
+            (Biome::Forest, Size::House) => 0.62,
+            (Biome::Forest, Size::Tower) => 0.55,
+            (Biome::Plains, Size::Small) => 0.05,
+            (Biome::Plains, Size::House) => 0.025,
+            (Biome::Plains, Size::Tower) => 0.03,
+            (Biome::Mountains, Size::Small) => 0.04,
+            _ => 0.0,
+        };
+        let dry = column.height > self.sea + 1 && column.height < self.sea + 60;
+        let base = IVec3::new(x, column.height, z);
+        // No trees hovering over a cave mouth.
+        (dry && unit(salt, gx, 0, gz) < chance * self.trees && !self.cave(x, column.height, z, column))
+            .then_some(base)
+    }
+
+    fn plant(&self, pos: IVec2, chunk: &mut Chunk) {
+        let origin = pos * CHUNK;
+        for (class, &(size, spacing, reach)) in SIZES.iter().enumerate() {
+            let first = (origin - reach - spacing).map(|v| v.div_euclid(spacing));
+            let last = (origin + CHUNK + reach).map(|v| v.div_euclid(spacing));
+            for gz in first.y..=last.y {
+                for gx in first.x..=last.x {
+                    let Some(base) = self.tree_in(class, gx, gz) else { continue };
+                    let mut brush = Brush { chunk, origin, wood: self.wood, leaves: self.leaves };
+                    let random = hash(self.salt(60), base.x, class as i32, base.z);
+                    match size {
+                        Size::Small => brush.small(base, random),
+                        Size::House => brush.spreading(base, random),
+                        Size::Tower => brush.tower(base, random),
+                    }
+                }
+            }
+        }
+    }
+
+    /// A dry, open place to start that differs from seed to seed.
+    pub fn spawn(&self) -> IVec3 {
+        let start = IVec2::new(
+            (hash(self.seed, 1, 2, 3) % 4000) as i32 - 2000,
+            (hash(self.seed, 4, 5, 6) % 4000) as i32 - 2000,
+        );
+        let mut fallback = None;
+        for i in 0..4000 {
+            // Walk outward in a golden-angle spiral.
+            let (radius, angle) = ((i as f32).sqrt() * 24.0, i as f32 * 2.399_963);
+            let x = start.x + (angle.cos() * radius) as i32;
+            let z = start.y + (angle.sin() * radius) as i32;
+            let column = self.column(x, z);
+            let spot = IVec3::new(x, column.height + 1, z);
+            if column.biome == Biome::Plains && column.height > self.sea + 2 {
+                return spot;
+            }
+            if column.height > self.sea && fallback.is_none() {
+                fallback = Some(spot);
+            }
+        }
+        fallback.unwrap_or(IVec3::new(start.x, self.sea + 1, start.y))
+    }
+}
+
+/// Draws tree parts, keeping only the cells inside the chunk being built.
+struct Brush<'a> {
+    chunk: &'a mut Chunk,
+    origin: IVec2,
+    wood: u8,
+    leaves: u8,
+}
+
+impl Brush<'_> {
+    /// Fills an ellipsoid. Wood replaces leaves; nothing replaces the ground.
+    fn blob(&mut self, center: Vec3, radius: Vec3, id: u8, ragged: u64) {
+        let lo = (center - radius).floor().as_ivec3();
+        let hi = (center + radius).ceil().as_ivec3();
+        let x0 = lo.x.max(self.origin.x);
+        let x1 = hi.x.min(self.origin.x + CHUNK - 1);
+        let z0 = lo.z.max(self.origin.y);
+        let z1 = hi.z.min(self.origin.y + CHUNK - 1);
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                for y in lo.y.max(1)..=hi.y.min(HEIGHT - 1) {
+                    let d = ((IVec3::new(x, y, z).as_vec3() + 0.5 - center) / radius).length_squared();
+                    let edge = if ragged != 0 { 0.75 + unit(ragged, x, y, z) * 0.5 } else { 1.0 };
+                    if d > edge {
+                        continue;
+                    }
+                    let (lx, lz) = (x - self.origin.x, z - self.origin.y);
+                    let there = self.chunk.get(lx, y, lz);
+                    if there == 0 || (id == self.wood && there == self.leaves) {
+                        self.chunk.set(lx, y, lz, id);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A tapering, curved wooden limb.
+    fn limb(&mut self, from: Vec3, bend: Vec3, to: Vec3, thick: f32, thin: f32) {
+        let steps = ((from.distance(bend) + bend.distance(to)) * 1.4).ceil().max(1.0) as i32;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let point = from.lerp(bend, t).lerp(bend.lerp(to, t), t);
+            let r = (thick + (thin - thick) * t).max(0.6);
+            self.blob(point, Vec3::splat(r), self.wood, 0);
+        }
+    }
+
+    /// A flat-bottomed cloud of leaves.
+    fn crown(&mut self, center: Vec3, wide: f32, tall: f32, random: u64) {
+        self.blob(center, Vec3::new(wide, tall, wide), self.leaves, random | 1);
+        self.blob(center + Vec3::Y * tall * 0.55, Vec3::new(wide * 0.65, tall * 0.8, wide * 0.65), self.leaves, random | 1);
+    }
+
+    /// A young windswept tree: an S-bent trunk with two flat tufts.
+    fn small(&mut self, base: IVec3, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        let angle = r(1) * std::f32::consts::TAU;
+        let lean = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let height = 4.5 + r(2) * 3.0;
+        let top = foot + lean * (1.5 + r(3) * 1.5) + Vec3::Y * height;
+        self.limb(foot, foot - lean * 1.8 + Vec3::Y * height * 0.55, top, 0.7, 0.6);
+        let fork = foot - lean * 0.6 + Vec3::Y * height * 0.5;
+        let side = fork - lean * (2.0 + r(4)) + Vec3::Y * 1.0;
+        self.limb(fork, fork - lean, side, 0.6, 0.6);
+        self.crown(top + Vec3::Y * 0.5, 2.6 + r(5), 1.1, random);
+        self.crown(side + Vec3::Y * 0.3, 1.7 + r(6) * 0.6, 0.9, random.wrapping_add(1));
+    }
+
+    /// House-sized: a leaning trunk that splits into limbs under wide pads.
+    fn spreading(&mut self, base: IVec3, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        let height = 9.0 + r(1) * 7.0;
+        let fork = foot + Vec3::new(r(2) * 4.0 - 2.0, height * 0.6, r(3) * 4.0 - 2.0);
+        self.limb(foot, foot + Vec3::Y * height * 0.4, fork, 1.7, 1.1);
+        let limbs = 3 + (random % 2) as i32;
+        let turn = r(4) * std::f32::consts::TAU;
+        for i in 0..limbs {
+            let angle = turn + i as f32 / limbs as f32 * std::f32::consts::TAU;
+            let out = Vec3::new(angle.cos(), 0.0, angle.sin()) * (3.5 + r(10 + i) * 2.5);
+            let tip = fork + out + Vec3::Y * (height * 0.25 + r(20 + i) * 3.0);
+            self.limb(fork, fork + out * 0.8, tip, 0.9, 0.6);
+            self.crown(tip, 3.4 + r(30 + i) * 1.2, 2.0, random.wrapping_add(i as u64));
+        }
+        self.crown(fork + Vec3::Y * height * 0.5, 4.2, 2.4, random);
+    }
+
+    /// Tower-sized: buttress roots, a huge twisting trunk and layered canopies.
+    fn tower(&mut self, base: IVec3, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        let height = 38.0 + r(1) * 28.0;
+        let girth = 3.0 + r(2) * 1.3;
+        let lean = Vec3::new(r(3) * 8.0 - 4.0, 0.0, r(4) * 8.0 - 4.0);
+        let bend = foot - lean * 0.6 + Vec3::Y * height * 0.5;
+        let top = foot + lean + Vec3::Y * height;
+        self.limb(foot - Vec3::Y * 3.0, bend, top, girth, 1.2);
+        let turn = r(5) * std::f32::consts::TAU;
+        for i in 0..6 {
+            let angle = turn + i as f32 * std::f32::consts::TAU / 6.0 + r(40 + i);
+            let out = Vec3::new(angle.cos(), 0.0, angle.sin()) * (girth + 4.0 + r(50 + i) * 3.0);
+            self.limb(foot + Vec3::Y * (6.0 + r(60 + i) * 4.0), foot + out * 0.5, foot + out - Vec3::Y * 4.0, 1.6, 0.8);
+        }
+        for i in 0..7 {
+            let angle = turn + i as f32 * 2.4;
+            let t = 0.52 + i as f32 * 0.065;
+            let on_trunk = (foot).lerp(bend, t).lerp(bend.lerp(top, t), t);
+            let out = Vec3::new(angle.cos(), 0.0, angle.sin()) * (13.0 - i as f32 * 0.9);
+            let tip = on_trunk + out + Vec3::Y * (3.0 + r(70 + i) * 3.0);
+            self.limb(on_trunk, on_trunk + out * 0.7, tip, 1.5, 0.7);
+            self.crown(tip, 6.0 + r(80 + i) * 1.5, 3.0, random.wrapping_add(i as u64));
+        }
+        self.crown(top + Vec3::Y * 2.0, 9.0, 4.5, random);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn generator(seed: u64) -> Generator {
+        Generator::new(seed, &crate::mods::base_mod().unwrap())
+    }
+
+    #[test]
+    fn same_seed_same_world_and_seeds_differ() {
+        let at = IVec2::new(3, -7);
+        assert!(generator(1).chunk(at) == generator(1).chunk(at));
+        assert!(generator(1).chunk(at) != generator(2).chunk(at));
+        assert_ne!(generator(1).spawn(), generator(2).spawn());
+    }
+
+    #[test]
+    fn every_biome_cliffs_and_lakes_appear() {
+        let g = generator(7);
+        let mut seen = Vec::new();
+        let (mut highest, mut cliff) = (0, 0);
+        for x in (-4000..4000).step_by(16) {
+            for z in (-4000..4000).step_by(16) {
+                let c = g.column(x, z);
+                highest = highest.max(c.height);
+                cliff = cliff.max((c.height - g.column(x + 2, z).height).abs());
+                if !seen.contains(&c.biome) {
+                    seen.push(c.biome);
+                }
+            }
+        }
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert!(highest > 150, "{highest}");
+        assert!(cliff >= 8, "{cliff}");
+    }
+
+    #[test]
+    fn caves_exist_and_spawn_is_dry() {
+        for seed in [1, 2, 3, 99] {
+            let g = generator(seed);
+            let s = g.spawn();
+            assert!(s.y > g.sea, "{s}");
+        }
+        let g = generator(5);
+        let s = g.spawn();
+        let mut hollow = 0;
+        for cx in -3..3 {
+            let chunk = g.chunk(IVec2::new(s.x / CHUNK + cx, s.z / CHUNK));
+            for x in 0..CHUNK {
+                for z in 0..CHUNK {
+                    hollow += (3..50).filter(|&y| chunk.get(x, y, z) == 0).count();
+                }
+            }
+        }
+        assert!(hollow > 100, "{hollow}");
+    }
+
+    /// `cargo test map -- --ignored` writes a top-down picture of a seed.
+    #[test]
+    #[ignore]
+    fn map() {
+        let g = generator(7);
+        let size = 700;
+        let mut out = format!("P6 {size} {size} 255\n").into_bytes();
+        for pz in 0..size {
+            for px in 0..size {
+                let c = g.column((px - size / 2) * 4, (pz - size / 2) * 4);
+                let west = g.column((px - size / 2) * 4 - 4, (pz - size / 2) * 4);
+                let base: [f32; 3] = match c.biome {
+                    Biome::Ocean => [40.0, 100.0, 190.0],
+                    Biome::Plains => [130.0, 200.0, 80.0],
+                    Biome::Forest => [40.0, 120.0, 50.0],
+                    Biome::Mountains => [150.0, 145.0, 140.0],
+                };
+                let light = 1.0 + ((c.height - west.height) as f32 * 0.06).clamp(-0.35, 0.35)
+                    + (c.height - 70) as f32 * 0.003;
+                out.extend(base.map(|v| (v * light).clamp(0.0, 255.0) as u8));
+            }
+        }
+        std::fs::write("target-map.ppm", out).unwrap();
+    }
+}

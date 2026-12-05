@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use wasmtime::{Caller, Config, Engine, Error, Linker, Module, Store};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -10,13 +11,31 @@ pub struct BlockType {
 }
 
 pub const LEAVES: u32 = 5;
+pub const WATER: u32 = 6;
 
 /// Everything mods registered. Block id 0 is air, id N is `blocks[N - 1]`.
 #[derive(Default, Debug)]
 pub struct Registry {
     pub blocks: Vec<BlockType>,
-    /// (block id, thickness), bottom first.
-    pub layers: Vec<(u8, u32)>,
+    pub settings: HashMap<String, f32>,
+}
+
+impl Registry {
+    /// Id of the newest block with this name, so later mods can replace one.
+    pub fn id(&self, name: &str) -> u8 {
+        self.blocks.iter().rposition(|b| b.name == name).map_or(0, |i| i as u8 + 1)
+    }
+
+    pub fn setting(&self, name: &str, default: f32) -> f32 {
+        self.settings.get(name).copied().filter(|v| v.is_finite()).unwrap_or(default)
+    }
+}
+
+fn read_text(caller: &mut Caller<'_, Registry>, ptr: u32, len: u32) -> Option<String> {
+    let memory = caller.get_export("memory")?.into_memory()?;
+    let end = (ptr as usize).checked_add(len as usize)?;
+    let bytes = memory.data(&caller).get(ptr as usize..end)?;
+    (bytes.len() <= 64).then(|| String::from_utf8_lossy(bytes).into_owned())
 }
 
 pub fn run_mod(source: &str) -> Result<Registry, Error> {
@@ -32,12 +51,7 @@ pub fn run_mod(source: &str) -> Result<Registry, Error> {
         "game",
         "block",
         |mut caller: Caller<'_, Registry>, ptr: u32, len: u32, top: u32, side: u32, bottom: u32, pattern: u32| -> u32 {
-            let memory = caller.get_export("memory").and_then(|e| e.into_memory());
-            let name = memory.and_then(|m| {
-                let end = (ptr as usize).checked_add(len as usize)?;
-                let bytes = m.data(&caller).get(ptr as usize..end)?;
-                Some(String::from_utf8_lossy(bytes).into_owned())
-            });
+            let name = read_text(&mut caller, ptr, len);
             let blocks = &mut caller.data_mut().blocks;
             match name {
                 Some(name) if blocks.len() < 255 => {
@@ -48,10 +62,11 @@ pub fn run_mod(source: &str) -> Result<Registry, Error> {
             }
         },
     )?;
-    linker.func_wrap("game", "layer", |mut caller: Caller<'_, Registry>, id: u32, thickness: u32| {
-        let registry = caller.data_mut();
-        if id as usize <= registry.blocks.len() && registry.layers.len() < 64 {
-            registry.layers.push((id as u8, thickness.min(64)));
+    linker.func_wrap("game", "setting", |mut caller: Caller<'_, Registry>, ptr: u32, len: u32, value: f32| {
+        if let Some(name) = read_text(&mut caller, ptr, len)
+            && caller.data().settings.len() < 256
+        {
+            caller.data_mut().settings.insert(name, value);
         }
     })?;
 
@@ -70,11 +85,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn base_mod_registers_blocks_and_layers() {
+    fn base_mod_registers_blocks_and_settings() {
         let r = base_mod().unwrap();
         let names: Vec<_> = r.blocks.iter().map(|b| b.name.as_str()).collect();
-        assert_eq!(names, ["grass", "dirt", "stone", "wood", "leaves"]);
-        assert_eq!(r.layers, [(3, 8), (2, 3), (1, 1)]);
+        assert_eq!(names, ["grass", "dirt", "stone", "wood", "leaves", "sand", "water"]);
+        assert_eq!(r.setting("sea_level", 0.0), 64.0);
+        assert_eq!(r.setting("cave_size", 0.0), 1.0);
+        assert_eq!(r.id("water"), 7);
     }
 
     #[test]

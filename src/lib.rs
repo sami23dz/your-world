@@ -1,13 +1,16 @@
+pub mod generate;
 pub mod mods;
+pub mod noise;
 pub mod world;
 
 mod controls;
 mod player;
 mod render;
+mod stream;
 
 #[cfg(target_os = "android")]
 use bevy::window::WindowMode;
-use bevy::{prelude::*, winit::WinitSettings};
+use bevy::{diagnostic::FrameTimeDiagnosticsPlugin, prelude::*, winit::WinitSettings};
 
 use mods::BlockType;
 
@@ -26,6 +29,7 @@ pub fn main() {
             }),
             ..default()
         }))
+        .add_plugins(FrameTimeDiagnosticsPlugin::default())
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<controls::Intent>()
@@ -38,7 +42,8 @@ pub fn main() {
                 controls::read_input,
                 player::move_player,
                 player::edit_blocks,
-                player::rebuild_chunks,
+                stream::stream_chunks,
+                player::show_status,
                 controls::update_hud,
             )
                 .chain(),

@@ -1,74 +1,119 @@
-//! Block storage, picking and player collision. No rendering here.
+//! Loaded chunks, player edits, picking and collision. No rendering here.
 
-use bevy::math::{IVec3, Vec3};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use bevy::math::{IVec2, IVec3, Vec3};
 
 pub const CHUNK: i32 = 16;
-pub const CHUNKS: i32 = 8;
-pub const WIDTH: i32 = CHUNK * CHUNKS;
-pub const HEIGHT: i32 = 48;
+pub const HEIGHT: i32 = 256;
 
 pub const HALF_WIDTH: f32 = 0.3;
 pub const STAND_HEIGHT: f32 = 1.8;
 pub const CROUCH_HEIGHT: f32 = 1.4;
 
-pub struct World {
+/// A 16 x 256 x 16 column of blocks.
+#[derive(Clone, PartialEq)]
+pub struct Chunk {
     blocks: Vec<u8>,
+    /// One above the highest block ever set.
+    pub top: i32,
+}
+
+impl Chunk {
+    pub fn empty() -> Self {
+        Chunk { blocks: vec![0; (CHUNK * HEIGHT * CHUNK) as usize], top: 0 }
+    }
+
+    fn index(x: i32, y: i32, z: i32) -> usize {
+        ((y * CHUNK + z) * CHUNK + x) as usize
+    }
+
+    /// Local x and z, 0..16.
+    pub fn get(&self, x: i32, y: i32, z: i32) -> u8 {
+        if (0..HEIGHT).contains(&y) { self.blocks[Self::index(x, y, z)] } else { 0 }
+    }
+
+    pub fn set(&mut self, x: i32, y: i32, z: i32, id: u8) {
+        if (0..HEIGHT).contains(&y) {
+            self.blocks[Self::index(x, y, z)] = id;
+            if id != 0 {
+                self.top = self.top.max(y + 1);
+            }
+        }
+    }
+}
+
+pub fn chunk_of(p: IVec3) -> IVec2 {
+    IVec2::new(p.x.div_euclid(CHUNK), p.z.div_euclid(CHUNK))
+}
+
+#[derive(Default)]
+pub struct World {
+    chunks: HashMap<IVec2, Arc<Chunk>>,
+    /// What the player changed, kept when a chunk is unloaded.
+    edits: HashMap<IVec2, BTreeMap<(i32, i32, i32), u8>>,
+    /// Block id of water, which can be swum through.
+    pub water: u8,
 }
 
 impl World {
-    pub fn flat(layers: &[(u8, u32)]) -> Self {
-        let mut world = World {
-            blocks: vec![0; (WIDTH * HEIGHT * WIDTH) as usize],
-        };
-        let mut y = 0;
-        for &(id, thickness) in layers {
-            for _ in 0..thickness {
-                if y >= HEIGHT {
-                    break;
-                }
-                for x in 0..WIDTH {
-                    for z in 0..WIDTH {
-                        world.set(IVec3::new(x, y, z), id);
-                    }
-                }
-                y += 1;
+    pub fn new(water: u8) -> Self {
+        World { water, ..World::default() }
+    }
+
+    pub fn insert(&mut self, pos: IVec2, mut chunk: Chunk) {
+        if let Some(edits) = self.edits.get(&pos) {
+            for (&(x, y, z), &id) in edits {
+                chunk.set(x, y, z, id);
             }
         }
-        world
+        self.chunks.insert(pos, Arc::new(chunk));
     }
 
-    pub fn inside(p: IVec3) -> bool {
-        (0..WIDTH).contains(&p.x) && (0..HEIGHT).contains(&p.y) && (0..WIDTH).contains(&p.z)
+    pub fn unload(&mut self, pos: IVec2) {
+        self.chunks.remove(&pos);
     }
 
-    fn index(p: IVec3) -> usize {
-        ((p.y * WIDTH + p.z) * WIDTH + p.x) as usize
+    pub fn loaded(&self, pos: IVec2) -> bool {
+        self.chunks.contains_key(&pos)
+    }
+
+    pub fn chunk(&self, pos: IVec2) -> Option<Arc<Chunk>> {
+        self.chunks.get(&pos).cloned()
     }
 
     pub fn get(&self, p: IVec3) -> u8 {
-        if Self::inside(p) { self.blocks[Self::index(p)] } else { 0 }
+        self.chunks
+            .get(&chunk_of(p))
+            .map_or(0, |c| c.get(p.x.rem_euclid(CHUNK), p.y, p.z.rem_euclid(CHUNK)))
     }
 
     pub fn set(&mut self, p: IVec3, id: u8) {
-        if Self::inside(p) {
-            self.blocks[Self::index(p)] = id;
+        let pos = chunk_of(p);
+        let local = (p.x.rem_euclid(CHUNK), p.y, p.z.rem_euclid(CHUNK));
+        if !(0..HEIGHT).contains(&p.y) {
+            return;
+        }
+        if let Some(chunk) = self.chunks.get_mut(&pos) {
+            Arc::make_mut(chunk).set(local.0, local.1, local.2, id);
+            self.edits.entry(pos).or_default().insert(local, id);
         }
     }
 
-    /// How open a face corner is: 0 (tucked in) to 3 (fully open).
-    /// `front` is the empty cell the face looks into.
-    pub fn corner_openness(&self, front: IVec3, side_a: IVec3, side_b: IVec3) -> usize {
-        let full = |p| (self.get(p) != 0) as usize;
-        let (a, b) = (full(front + side_a), full(front + side_b));
-        if a == 1 && b == 1 { 0 } else { 3 - a - b - full(front + side_a + side_b) }
-    }
-
-    /// The edges and floor of this test world act as walls.
+    /// Unloaded terrain and the bottom of the world count as solid.
     fn solid(&self, p: IVec3) -> bool {
-        p.x < 0 || p.z < 0 || p.x >= WIDTH || p.z >= WIDTH || p.y < 0 || self.get(p) != 0
+        if p.y < 0 {
+            return true;
+        }
+        if !self.loaded(chunk_of(p)) {
+            return true;
+        }
+        let id = self.get(p);
+        id != 0 && id != self.water
     }
 
-    /// First block hit, and the empty cell in front of it.
+    /// First block hit, and the empty cell in front of it. Water is ignored.
     pub fn raycast(&self, origin: Vec3, dir: Vec3, reach: f32) -> Option<(IVec3, IVec3)> {
         let dir = dir.normalize();
         let mut cell = origin.floor().as_ivec3();
@@ -91,7 +136,8 @@ impl World {
         );
         let mut travelled = 0.0;
         while travelled <= reach {
-            if self.get(cell) != 0 {
+            let id = self.get(cell);
+            if id != 0 && id != self.water {
                 return Some((cell, previous));
             }
             previous = cell;
@@ -168,51 +214,63 @@ impl World {
 mod tests {
     use super::*;
 
+    /// Four flat chunks around the origin, ground up to y = 3.
     fn world() -> World {
-        World::flat(&[(1, 4)])
+        let mut flat = Chunk::empty();
+        for x in 0..CHUNK {
+            for z in 0..CHUNK {
+                for y in 0..4 {
+                    flat.set(x, y, z, 1);
+                }
+            }
+        }
+        let mut world = World { water: 9, ..World::default() };
+        for x in -1..=0 {
+            for z in -1..=0 {
+                world.insert(IVec2::new(x, z), flat.clone());
+            }
+        }
+        world
     }
 
     #[test]
-    fn corners_darken_next_to_blocks() {
+    fn negative_coordinates_work_and_edits_survive_unloading() {
         let mut w = world();
-        let front = IVec3::new(5, 4, 5);
-        assert_eq!(w.corner_openness(front, IVec3::X, IVec3::Z), 3);
-        w.set(front + IVec3::X, 1);
-        assert_eq!(w.corner_openness(front, IVec3::X, IVec3::Z), 2);
-        w.set(front + IVec3::Z, 1);
-        assert_eq!(w.corner_openness(front, IVec3::X, IVec3::Z), 0);
+        let p = IVec3::new(-3, 10, -3);
+        w.set(p, 2);
+        assert_eq!(w.get(p), 2);
+        w.unload(chunk_of(p));
+        assert_eq!(w.get(p), 0);
+        w.insert(chunk_of(p), Chunk::empty());
+        assert_eq!(w.get(p), 2);
     }
 
     #[test]
-    fn flat_layers() {
-        assert_eq!(world().get(IVec3::new(5, 3, 5)), 1);
-        assert_eq!(world().get(IVec3::new(5, 4, 5)), 0);
-    }
-
-    #[test]
-    fn looking_down_hits_the_ground() {
-        let hit = world().raycast(Vec3::new(8.5, 6.0, 8.5), Vec3::NEG_Y, 5.0);
-        assert_eq!(hit, Some((IVec3::new(8, 3, 8), IVec3::new(8, 4, 8))));
-        assert_eq!(world().raycast(Vec3::new(8.5, 6.0, 8.5), Vec3::Y, 5.0), None);
+    fn looking_down_hits_the_ground_through_water() {
+        let mut w = world();
+        w.set(IVec3::new(8 - 16, 4, -8), 9);
+        let hit = w.raycast(Vec3::new(-7.5, 6.0, -7.5), Vec3::NEG_Y, 5.0);
+        assert_eq!(hit, Some((IVec3::new(-8, 3, -8), IVec3::new(-8, 4, -8))));
+        assert_eq!(w.raycast(Vec3::new(-7.5, 6.0, -7.5), Vec3::Y, 5.0), None);
     }
 
     #[test]
     fn falling_lands_on_the_ground() {
-        let mut feet = Vec3::new(8.5, 10.0, 8.5);
+        let mut feet = Vec3::new(-7.5, 10.0, -7.5);
         let blocked = world().slide(&mut feet, Vec3::new(0.0, -20.0, 0.0), STAND_HEIGHT);
         assert!(blocked[1]);
         assert!((feet.y - 4.0).abs() < 0.01, "{feet}");
     }
 
     #[test]
-    fn walls_and_edges_stop_the_player() {
+    fn walls_and_unloaded_chunks_stop_the_player() {
         let mut w = world();
-        w.set(IVec3::new(10, 4, 8), 1);
-        let mut feet = Vec3::new(8.5, 4.0, 8.5);
+        w.set(IVec3::new(-6, 4, -8), 1);
+        let mut feet = Vec3::new(-7.5, 4.0, -7.5);
         w.slide(&mut feet, Vec3::new(5.0, 0.0, 0.0), STAND_HEIGHT);
-        assert!((feet.x - 9.7).abs() < 0.01, "{feet}");
+        assert!((feet.x - -6.3).abs() < 0.01, "{feet}");
         w.slide(&mut feet, Vec3::new(-50.0, 0.0, 0.0), STAND_HEIGHT);
-        assert!((feet.x - 0.3).abs() < 0.01, "{feet}");
+        assert!((feet.x - -15.7).abs() < 0.01, "{feet}");
     }
 
     #[test]
