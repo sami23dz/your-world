@@ -1,45 +1,52 @@
-//! Generates and meshes chunks around the player on background threads.
+//! Generates and meshes chunks around the player on background threads,
+//! hides unseen caves and adjusts the view distance to the frame rate.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::{
     camera::primitives::Aabb,
+    diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future},
 };
 
 use crate::Blocks;
 use crate::generate::Generator;
+use crate::horizon::Horizon;
+use crate::material::BlockMaterial;
 use crate::player::Player;
-use crate::render::{Area, chunk_mesh};
+use crate::render::{Area, ChunkMeshes, DEEP, chunk_mesh};
 use crate::world::{CHUNK, Chunk, World, chunk_of};
 
-/// View distance in chunks. Lower it if a phone struggles.
-pub const VIEW: i32 = 6;
+/// View distance in chunks, adjusted automatically within these limits.
+pub const MIN_VIEW: i32 = 3;
+pub const MAX_VIEW: i32 = 8;
+const START_VIEW: i32 = 5;
 const MAX_TASKS: usize = 6;
 
-type Meshes2 = [Option<Mesh>; 2];
 
 #[derive(Resource)]
 pub struct Terrain {
     pub world: World,
     pub generator: Generator,
-    materials: [Handle<StandardMaterial>; 2],
+    materials: [Handle<BlockMaterial>; 3],
+    pub view: i32,
     generating: HashMap<IVec2, Task<Chunk>>,
-    meshing: HashMap<IVec2, Task<Meshes2>>,
-    /// Chunks on screen: their solid and water entities.
-    shown: HashMap<IVec2, [Entity; 2]>,
+    meshing: HashMap<IVec2, Task<ChunkMeshes>>,
+    /// Chunks on screen: one entity per mesh kind.
+    shown: HashMap<IVec2, [Entity; 4]>,
     /// Edited chunks that must be redrawn this frame.
     dirty: Vec<IVec2>,
 }
 
 impl Terrain {
-    pub fn new(generator: Generator, water: u8, materials: [Handle<StandardMaterial>; 2]) -> Self {
+    pub fn new(generator: Generator, water: u8, materials: [Handle<BlockMaterial>; 3]) -> Self {
         Terrain {
             world: World::new(water),
             generator,
             materials,
+            view: START_VIEW,
             generating: HashMap::new(),
             meshing: HashMap::new(),
             shown: HashMap::new(),
@@ -66,11 +73,13 @@ impl Terrain {
         Some(Area { chunks: chunks.try_into().ok()? })
     }
 
-    fn show(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, pos: IVec2, built: Meshes2) {
-        let materials = self.materials.clone();
+    fn show(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, pos: IVec2, built: ChunkMeshes) {
+        let [opaque, cutout, water] = self.materials.clone();
+        // Cave faces use the opaque material too.
+        let materials = [opaque.clone(), cutout, water, opaque];
         let entities = *self.shown.entry(pos).or_insert_with(|| {
             let at = Transform::from_xyz((pos.x * CHUNK) as f32, 0.0, (pos.y * CHUNK) as f32);
-            [commands.spawn((at, Visibility::default())).id(), commands.spawn((at, Visibility::default())).id()]
+            std::array::from_fn(|_| commands.spawn((at, Visibility::default())).id())
         });
         for ((entity, mesh), material) in entities.into_iter().zip(built).zip(materials) {
             let mut entity = commands.entity(entity);
@@ -91,26 +100,20 @@ pub fn stream_chunks(
     player: Single<&Player>,
 ) {
     let center = chunk_of(player.feet().floor().as_ivec3());
+    let view = terrain.view;
     let within = |p: IVec2, radius: i32| (p - center).abs().max_element() <= radius;
     let pool = AsyncComputeTaskPool::get();
 
     // Forget what is far away. One extra ring avoids reloading at the border.
-    let gone: Vec<IVec2> = terrain.shown.keys().copied().filter(|&p| !within(p, VIEW + 1)).collect();
+    let gone: Vec<IVec2> = terrain.shown.keys().copied().filter(|&p| !within(p, view + 1)).collect();
     for pos in gone {
         for entity in terrain.shown.remove(&pos).into_iter().flatten() {
             commands.entity(entity).despawn();
         }
     }
-    terrain.generating.retain(|&p, _| within(p, VIEW + 2));
-    terrain.meshing.retain(|&p, _| within(p, VIEW));
-    for z in -VIEW - 4..=VIEW + 4 {
-        for x in -VIEW - 4..=VIEW + 4 {
-            let pos = center + IVec2::new(x, z);
-            if !within(pos, VIEW + 2) {
-                terrain.world.unload(pos);
-            }
-        }
-    }
+    terrain.generating.retain(|&p, _| within(p, view + 2));
+    terrain.meshing.retain(|&p, _| within(p, view));
+    terrain.world.retain(|p| within(p, view + 2));
 
     // Collect finished work.
     let mut ready = Vec::new();
@@ -148,8 +151,8 @@ pub fn stream_chunks(
     }
 
     // Start new work, nearest first.
-    let mut wanted: Vec<IVec2> = (-VIEW - 1..=VIEW + 1)
-        .flat_map(|z| (-VIEW - 1..=VIEW + 1).map(move |x| center + IVec2::new(x, z)))
+    let mut wanted: Vec<IVec2> = (-view - 1..=view + 1)
+        .flat_map(|z| (-view - 1..=view + 1).map(move |x| center + IVec2::new(x, z)))
         .collect();
     wanted.sort_by_key(|&p| (p - center).length_squared());
     for pos in wanted {
@@ -161,7 +164,7 @@ pub fn stream_chunks(
                 let generator = terrain.generator.clone();
                 terrain.generating.insert(pos, pool.spawn(async move { generator.chunk(pos) }));
             }
-        } else if within(pos, VIEW)
+        } else if within(pos, view)
             && !terrain.shown.contains_key(&pos)
             && !terrain.meshing.contains_key(&pos)
             && let Some(area) = terrain.area(pos)
@@ -169,5 +172,82 @@ pub fn stream_chunks(
             let blocks = blocks.0.clone();
             terrain.meshing.insert(pos, pool.spawn(async move { chunk_mesh(&area, &blocks) }));
         }
+    }
+}
+
+/// Cave faces are drawn only near the player or while underground.
+pub fn hide_caves(
+    terrain: Res<Terrain>,
+    player: Single<&Player>,
+    mut visible: Query<&mut Visibility>,
+) {
+    let feet = player.feet().floor().as_ivec3();
+    let center = chunk_of(feet);
+    let underground = feet.y + 4 < terrain.generator.column(feet.x, feet.z).height;
+    for (&pos, entities) in &terrain.shown {
+        let show = underground || (pos - center).abs().max_element() <= 1;
+        let wanted = if show { Visibility::Inherited } else { Visibility::Hidden };
+        if let Ok(mut visibility) = visible.get_mut(entities[DEEP]) {
+            visibility.set_if_neq(wanted);
+        }
+    }
+}
+
+/// How long the frame rate has been too low or comfortably high.
+#[derive(Default)]
+pub struct Pace {
+    slow: f32,
+    fast: f32,
+}
+
+/// Returns the view distance change, if one is due.
+fn judge(pace: &mut Pace, fps: f32, dt: f32) -> i32 {
+    pace.slow = if fps < 30.0 { pace.slow + dt } else { 0.0 };
+    pace.fast = if fps > 52.0 { pace.fast + dt } else { 0.0 };
+    let change = if pace.slow > 4.0 { -1 } else if pace.fast > 12.0 { 1 } else { 0 };
+    if change != 0 {
+        *pace = Pace::default();
+    }
+    change
+}
+
+pub fn auto_quality(
+    time: Res<Time>,
+    diagnostics: Res<DiagnosticsStore>,
+    mut pace: Local<Pace>,
+    mut terrain: ResMut<Terrain>,
+    horizon: Res<Horizon>,
+    mut materials: ResMut<Assets<BlockMaterial>>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    // Loading the first chunks is not a fair test.
+    if time.elapsed_secs() > 15.0
+        && let Some(fps) = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|d| d.smoothed())
+    {
+        let view = (terrain.view + judge(&mut pace, fps as f32, dt)).clamp(MIN_VIEW, MAX_VIEW);
+        if view != terrain.view {
+            terrain.view = view;
+        }
+    }
+    // The horizon starts just inside the farthest real chunks.
+    let hole = ((terrain.view - 1) * CHUNK) as f32;
+    let stale = materials.get(&horizon.material).is_some_and(|m| m.range.z != hole);
+    if stale && let Some(mut material) = materials.get_mut(&horizon.material) {
+        material.range.z = hole;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quality_reacts_only_to_lasting_changes() {
+        let mut pace = Pace::default();
+        let mut run = |fps: f32, seconds: i32| (0..seconds * 10).map(|_| judge(&mut pace, fps, 0.1)).sum::<i32>();
+        assert_eq!(run(20.0, 2), 0);
+        assert_eq!(run(45.0, 30), 0);
+        assert_eq!(run(20.0, 5), -1);
+        assert_eq!(run(60.0, 13), 1);
     }
 }

@@ -39,6 +39,25 @@ pub struct Generator {
     caves: f32,
 }
 
+const STEP: i32 = 4;
+
+/// Trilinear mix of the eight surrounding grid samples.
+fn blend(t: Vec3, sample: impl Fn(IVec3) -> [f32; 3]) -> [f32; 3] {
+    let mut out = [0.0; 3];
+    for corner in 0..8 {
+        let d = IVec3::new(corner & 1, (corner >> 1) & 1, corner >> 2);
+        let weight = |t: f32, d: i32| if d == 1 { t } else { 1.0 - t };
+        let w = weight(t.x, d.x) * weight(t.y, d.y) * weight(t.z, d.z);
+        if w > 0.0 {
+            let s = sample(d);
+            for i in 0..3 {
+                out[i] += s[i] * w;
+            }
+        }
+    }
+    out
+}
+
 fn smooth(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -125,8 +144,18 @@ impl Generator {
         Column { height, biome }
     }
 
-    /// Is this underground cell hollow?
-    fn cave(&self, x: i32, y: i32, z: i32, column: Column) -> bool {
+    /// Cave noise at one point: two tunnel fields and the cavern field.
+    fn cave_noise(&self, x: i32, y: i32, z: i32) -> [f32; 3] {
+        let (fx, fy, fz) = (x as f32, y as f32, z as f32);
+        [
+            noise3(self.salt(21), fx / 34.0, fy / 22.0, fz / 34.0),
+            noise3(self.salt(22), fx / 34.0, fy / 22.0, fz / 34.0),
+            noise3(self.salt(23), fx / 55.0, fy / 28.0, fz / 55.0),
+        ]
+    }
+
+    /// Is this underground cell hollow, given the noise there?
+    fn hollow(&self, x: i32, y: i32, z: i32, column: Column, noise: impl Fn() -> [f32; 3]) -> bool {
         if self.caves <= 0.0 || y < 3 || y > column.height {
             return false;
         }
@@ -134,29 +163,57 @@ impl Generator {
         if column.height <= self.sea + 2 && y > column.height - 7 {
             return false;
         }
-        let (fx, fy, fz) = (x as f32, y as f32, z as f32);
         // Only a few places break through to the surface.
-        if y > column.height - 6 && noise2(self.salt(20), fx / 45.0, fz / 45.0) < 0.35 {
+        if y > column.height - 6 && noise2(self.salt(20), x as f32 / 45.0, z as f32 / 45.0) < 0.35 {
             return false;
         }
-        let a = noise3(self.salt(21), fx / 34.0, fy / 22.0, fz / 34.0);
-        let b = noise3(self.salt(22), fx / 34.0, fy / 22.0, fz / 34.0);
-        let tunnel = a * a + b * b < 0.012 * self.caves;
-        tunnel || (y < self.sea - 14 && noise3(self.salt(23), fx / 55.0, fy / 28.0, fz / 55.0) > 0.62 / self.caves.sqrt())
+        let [a, b, c] = noise();
+        a * a + b * b < 0.009 * self.caves || (y < self.sea - 14 && c > 0.55 / self.caves.sqrt())
+    }
+
+    /// Cave noise on a coarse grid, blended in between: about 30x less work.
+    fn cave_grid(&self, origin: IVec2, top: i32) -> Vec<[f32; 3]> {
+        let mut grid = Vec::new();
+        for gy in 0..=top / STEP + 1 {
+            for gz in 0..=CHUNK / STEP {
+                for gx in 0..=CHUNK / STEP {
+                    grid.push(self.cave_noise(origin.x + gx * STEP, gy * STEP, origin.y + gz * STEP));
+                }
+            }
+        }
+        grid
+    }
+
+    /// The same blend for one cell, whichever chunk it is in.
+    fn cave(&self, x: i32, y: i32, z: i32, column: Column) -> bool {
+        self.hollow(x, y, z, column, || {
+            let low = IVec3::new(x, y, z).map(|v| v.div_euclid(STEP) * STEP);
+            let t = (IVec3::new(x, y, z) - low).as_vec3() / STEP as f32;
+            blend(t, |d| self.cave_noise(low.x + d.x * STEP, low.y + d.y * STEP, low.z + d.z * STEP))
+        })
     }
 
     pub fn chunk(&self, pos: IVec2) -> Chunk {
         let mut chunk = Chunk::empty();
         let origin = pos * CHUNK;
+        // Each column once, including a two-block rim for slopes.
+        let columns: Vec<Column> = (-2..CHUNK + 2)
+            .flat_map(|z| (-2..CHUNK + 2).map(move |x| (x, z)))
+            .map(|(x, z)| self.column(origin.x + x, origin.y + z))
+            .collect();
+        let at = |x: i32, z: i32| columns[((z + 2) * (CHUNK + 4) + x + 2) as usize];
+        let top = columns.iter().map(|c| c.height).max().unwrap_or(0);
+        let grid = self.cave_grid(origin, top);
+        let side = CHUNK / STEP + 1;
         for lz in 0..CHUNK {
             for lx in 0..CHUNK {
                 let (x, z) = (origin.x + lx, origin.y + lz);
-                let column = self.column(x, z);
+                let column = at(lx, lz);
                 let h = column.height;
                 // How much the ground drops next door: steep ground shows rock.
                 let steep = [(2, 0), (-2, 0), (0, 2), (0, -2)]
                     .iter()
-                    .map(|(dx, dz)| (h - self.column(x + dx, z + dz).height).abs())
+                    .map(|(dx, dz)| (h - at(lx + dx, lz + dz).height).abs())
                     .max()
                     .unwrap_or(0);
                 let rock_line = self.sea + 58 + (noise2(self.salt(13), x as f32 / 9.0, z as f32 / 9.0) * 7.0) as i32;
@@ -165,7 +222,11 @@ impl Generator {
                 for y in 0..=h.max(self.sea - 1) {
                     let id = if y > h {
                         self.water
-                    } else if self.cave(x, y, z, column) {
+                    } else if self.hollow(x, y, z, column, || {
+                        let low = IVec3::new(lx, y, lz) / STEP;
+                        let t = (IVec3::new(lx, y, lz) - low * STEP).as_vec3() / STEP as f32;
+                        blend(t, |d| grid[(((low.y + d.y) * side + low.z + d.z) * side + low.x + d.x) as usize])
+                    }) {
                         0
                     } else if bare || y < h - 3 {
                         self.stone

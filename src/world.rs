@@ -75,6 +75,10 @@ impl World {
         self.chunks.remove(&pos);
     }
 
+    pub fn retain(&mut self, keep: impl Fn(IVec2) -> bool) {
+        self.chunks.retain(|&pos, _| keep(pos));
+    }
+
     pub fn loaded(&self, pos: IVec2) -> bool {
         self.chunks.contains_key(&pos)
     }

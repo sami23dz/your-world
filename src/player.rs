@@ -3,13 +3,16 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::{
+    core_pipeline::tonemapping::Tonemapping,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
 };
 
 use crate::controls::{Action, Intent};
-use crate::stream::{Terrain, VIEW};
-use crate::world::{CHUNK, CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
+use crate::horizon::{self, Horizon};
+use crate::material::{BlockMaterial, Kind};
+use crate::stream::Terrain;
+use crate::world::{CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
 use crate::{Blocks, generate::Generator, mods, render};
 
 const REACH: f32 = 6.0;
@@ -38,7 +41,7 @@ pub struct Player {
 pub fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<BlockMaterial>>,
 ) {
     let registry = mods::base_mod().unwrap_or_else(|error| {
         error!("Base mod failed: {error:?}");
@@ -57,24 +60,18 @@ pub fn setup(
     let spawn = generator.spawn();
 
     let atlas = images.add(render::atlas(&registry.blocks));
-    commands.insert_resource(Atlas(atlas.clone()));
-    // Face shading is baked into vertex colors (unlit): cheap on phones.
-    let solid = materials.add(StandardMaterial {
-        base_color_texture: Some(atlas.clone()),
-        // Holes in leaves are cut out, which is much cheaper than blending.
-        alpha_mode: AlphaMode::Mask(0.5),
-        unlit: true,
-        ..default()
-    });
-    let water = materials.add(StandardMaterial {
-        base_color_texture: Some(atlas),
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    });
-    commands.insert_resource(Terrain::new(generator, registry.id("water"), [solid, water]));
+    commands.insert_resource(Atlas(atlas));
+    // Shading is baked into vertex colors: cheap on phones.
+    let layers = images.add(render::layers(&registry.blocks));
+    let range = Vec4::new(horizon::REACH * 0.45, horizon::REACH * 0.95, 64.0, 0.0);
+    let [solid, cutout, water, far] = [Kind::Opaque, Kind::Cutout, Kind::Water, Kind::Horizon]
+        .map(|kind| materials.add(BlockMaterial { layers: layers.clone(), sky: SKY.to_linear(), range, kind }));
+    commands.insert_resource(Terrain::new(generator, registry.id("water"), [solid, cutout, water]));
+    let color = |name: &str| {
+        let id = registry.id(name) as usize;
+        id.checked_sub(1).map_or(0x808080, |i| registry.blocks[i].top)
+    };
+    commands.insert_resource(Horizon::new(far, ["grass", "stone", "sand", "water", "leaves"].map(color)));
     commands.insert_resource(Blocks(registry.blocks));
 
     let player = Player {
@@ -84,15 +81,11 @@ pub fn setup(
         since_jump_tap: 1.0,
         ..default()
     };
-    let far = (VIEW * CHUNK) as f32;
     commands.spawn((
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { fov: 70f32.to_radians(), ..default() }),
-        DistanceFog {
-            color: SKY,
-            falloff: FogFalloff::Linear { start: far * 0.55, end: far * 0.98 },
-            ..default()
-        },
+        // Colors are used as painted, which also skips a full-screen pass.
+        Tonemapping::None,
         Transform::from_translation(player.feet + Vec3::Y * 1.6),
         // MSAA crashes some Android GPUs.
         #[cfg(target_os = "android")]
@@ -128,8 +121,8 @@ pub fn show_status(
     let p = player.feet.floor().as_ivec3();
     let column = terrain.generator.column(p.x, p.z);
     text.0 = format!(
-        "Seed {}   FPS {fps:.0}\n{} {} {}   {:?}",
-        terrain.generator.seed, p.x, p.y, p.z, column.biome
+        "Seed {}   FPS {fps:.0}   View {}\n{} {} {}   {:?}",
+        terrain.generator.seed, terrain.view, p.x, p.y, p.z, column.biome
     );
 }
 

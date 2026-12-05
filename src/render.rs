@@ -7,7 +7,10 @@ use bevy::{
     image::ImageSampler,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    image::{ImageAddressMode, ImageSamplerDescriptor},
+    render::render_resource::{
+        Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+    },
 };
 
 use crate::mods::{BlockType, LEAVES, WATER};
@@ -179,6 +182,45 @@ const FACES: [([i32; 3], u32, f32, [[f32; 3]; 4]); 6] = [
     ([0, 0, -1], 1, 0.85, [[1., 0., 0.], [0., 0., 0.], [0., 1., 0.], [1., 1., 0.]]),
 ];
 
+/// The same textures as separate layers, so merged faces can repeat them.
+/// Layer = block * 3 + face. A second set follows with the holes filled in.
+pub fn layers(blocks: &[BlockType]) -> Image {
+    let count = blocks.len().max(1) * 6;
+    let mut data = Vec::with_capacity(count * (TILE * TILE * 4) as usize);
+    for solid in [false, true] {
+        for (row, block) in blocks.iter().enumerate() {
+            for face in 0..3 {
+                for y in 0..TILE {
+                    for x in 0..TILE {
+                        let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32);
+                        // A hole becomes deep shade inside the leaves.
+                        let dim = if solid && alpha == 0 { 0.55 } else { 1.0 };
+                        let alpha = if solid && alpha == 0 { 255 } else { alpha };
+                        let [r, g, b] = color.map(|c| (c * dim) as u8);
+                        data.extend([r, g, b, alpha]);
+                    }
+                }
+            }
+        }
+    }
+    data.resize(count * (TILE * TILE * 4) as usize, 255);
+    let mut image = Image::new(
+        Extent3d { width: TILE, height: TILE, depth_or_array_layers: count as u32 },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..default()
+    });
+    let mut sampler = ImageSamplerDescriptor::nearest();
+    sampler.set_address_mode(ImageAddressMode::Repeat);
+    image.sampler = ImageSampler::Descriptor(sampler);
+    image
+}
+
 /// A chunk and its eight neighbours, enough to mesh it without the world.
 pub struct Area {
     /// Row by row, starting north-west; index 4 is the chunk being meshed.
@@ -198,10 +240,22 @@ fn corner_openness(a: bool, b: bool, diagonal: bool) -> usize {
     if a && b { 0 } else { 3 - a as usize - b as usize - diagonal as usize }
 }
 
+/// Indices into the meshes of one chunk.
+pub const OPAQUE: usize = 0;
+pub const CUTOUT: usize = 1;
+pub const WATERY: usize = 2;
+/// Cave faces, which can be hidden while the player is above ground.
+pub const DEEP: usize = 3;
+pub type ChunkMeshes = [Option<Mesh>; 4];
+
+const DEPTH_FADE: f32 = 14.0;
+const DEEP_AFTER: i32 = 10;
+
 #[derive(Default)]
 struct Builder {
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
+    layers: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
 }
@@ -212,97 +266,216 @@ impl Builder {
             return None;
         }
         Some(
-            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
                 .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
                 .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.layers)
                 .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
                 .with_inserted_indices(Indices::U32(self.indices)),
         )
     }
 }
 
-/// Solid and water meshes, in chunk-local coordinates.
-pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> [Option<Mesh>; 2] {
-    let rows = blocks.len().max(1) as f32;
-    let pattern = |id: u8| (id as usize).checked_sub(1).and_then(|i| blocks.get(i)).map(|b| b.pattern);
-    // Air, leaves and water do not hide what is behind them.
-    let see_through = |id: u8| matches!(pattern(id), None | Some(LEAVES) | Some(WATER));
-    // Ground that blocks daylight (trees do not).
-    let ground = |id: u8| !see_through(id) && pattern(id) != Some(4);
+/// One visible block face before merging. Equal faces can be joined.
+#[derive(Clone, Copy, PartialEq)]
+struct Face {
+    part: usize,
+    layer: u16,
+    shade: [u8; 4],
+    lowered: bool,
+}
 
+impl Face {
+    /// Only evenly lit faces merge, so corner shadows stay exact.
+    fn mergeable(&self) -> bool {
+        self.shade.iter().all(|&s| s == self.shade[0])
+    }
+}
+
+struct Mesher<'a> {
+    area: &'a Area,
+    blocks: &'a [BlockType],
+    sky: [[i32; 16]; 16],
+}
+
+impl Mesher<'_> {
+    fn pattern(&self, id: u8) -> Option<u32> {
+        (id as usize).checked_sub(1).and_then(|i| self.blocks.get(i)).map(|b| b.pattern)
+    }
+
+    /// Full blocks that hide everything behind them.
+    fn solid(&self, id: u8) -> bool {
+        !matches!(self.pattern(id), None | Some(LEAVES) | Some(WATER))
+    }
+
+    /// A leaf with leaves or solid blocks on all six sides.
+    fn buried(&self, p: IVec3) -> bool {
+        self.pattern(self.area.get(p)) == Some(LEAVES)
+            && FACES.iter().all(|f| {
+                let id = self.area.get(p + IVec3::from_array(f.0));
+                self.solid(id) || self.pattern(id) == Some(LEAVES)
+            })
+    }
+
+    fn face(&self, cell: IVec3, direction: usize) -> Option<Face> {
+        let id = self.area.get(cell);
+        if id == 0 {
+            return None;
+        }
+        let (normal, column, light, corners) = FACES[direction];
+        let n = IVec3::from_array(normal);
+        let front = cell + n;
+        let next = self.area.get(front);
+        // The underside of the world is never seen.
+        if self.solid(next) || (cell.y == 0 && n.y < 0) {
+            return None;
+        }
+        let pattern = self.pattern(id);
+        let water = pattern == Some(WATER);
+        let leaf = pattern == Some(LEAVES);
+        if water && next == id {
+            return None;
+        }
+        let mut buried = false;
+        if self.pattern(next) == Some(LEAVES) {
+            if self.buried(front) {
+                return None;
+            }
+            // Between two outer leaves, one face is enough.
+            if leaf && !self.buried(cell) && n.element_sum() < 0 {
+                return None;
+            }
+        }
+        if leaf {
+            buried = self.buried(cell);
+        }
+
+        // Deeper under the ground is darker, but never black.
+        let (sx, sz) = (front.x.clamp(0, 15) as usize, front.z.clamp(0, 15) as usize);
+        let depth = self.sky[sz][sx] - front.y;
+        let daylight = (1.0 - depth.max(0) as f32 / DEPTH_FADE).max(0.3);
+
+        let shade = corners.map(|corner| {
+            let mut open = 3;
+            if !water {
+                // The two directions, along the face, that lead to this corner.
+                let toward = IVec3::from_array(corner.map(|c| if c > 0.5 { 1 } else { -1 }));
+                let (a, b) = match (n.x != 0, n.y != 0) {
+                    (true, _) => (IVec3::new(0, toward.y, 0), IVec3::new(0, 0, toward.z)),
+                    (_, true) => (IVec3::new(toward.x, 0, 0), IVec3::new(0, 0, toward.z)),
+                    _ => (IVec3::new(toward.x, 0, 0), IVec3::new(0, toward.y, 0)),
+                };
+                let full = |p| !matches!(self.pattern(self.area.get(p)), None | Some(WATER));
+                open = corner_openness(full(front + a), full(front + b), full(front + a + b));
+            }
+            (light * CORNER_SHADE[open] * daylight * 255.0) as u8
+        });
+
+        let mut layer = (id as usize - 1) * 3 + column as usize;
+        if buried {
+            layer += self.blocks.len() * 3;
+        }
+        let part = if water {
+            WATERY
+        } else if leaf && !buried {
+            CUTOUT
+        } else if depth >= DEEP_AFTER {
+            DEEP
+        } else {
+            OPAQUE
+        };
+        Some(Face {
+            part,
+            layer: layer as u16,
+            shade,
+            // The water surface sits a little below the block edge.
+            lowered: water && self.area.get(cell + IVec3::Y) != id,
+        })
+    }
+}
+
+/// Meshes in chunk-local coordinates, with neighbouring equal faces merged.
+pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
+    let mut mesher = Mesher { area, blocks, sky: [[0; 16]; 16] };
     let chunk = &area.chunks[4];
-    let mut sky = [[0; 16]; 16];
-    for (z, row) in sky.iter_mut().enumerate() {
-        for (x, top) in row.iter_mut().enumerate() {
-            *top = (0..chunk.top).rev().find(|&y| ground(chunk.get(x as i32, y, z as i32))).unwrap_or(0);
+    for z in 0..CHUNK {
+        for x in 0..CHUNK {
+            // Ground blocks daylight; trees do not.
+            mesher.sky[z as usize][x as usize] = (0..chunk.top)
+                .rev()
+                .find(|&y| {
+                    let id = chunk.get(x, y, z);
+                    mesher.solid(id) && mesher.pattern(id) != Some(4)
+                })
+                .unwrap_or(0);
         }
     }
 
-    let mut parts = [Builder::default(), Builder::default()];
-    let light_table: [f32; 256] = std::array::from_fn(|i| Color::srgb(i as f32 / 255.0, 0.0, 0.0).to_linear().red);
-    for y in 0..chunk.top {
-        for z in 0..CHUNK {
-            for x in 0..CHUNK {
-                let cell = IVec3::new(x, y, z);
-                let id = area.get(cell);
-                if id == 0 {
-                    continue;
+    let light: [f32; 256] = std::array::from_fn(|i| Color::srgb(i as f32 / 255.0, 0.0, 0.0).to_linear().red);
+    let mut parts: [Builder; 4] = Default::default();
+    let size = IVec3::new(CHUNK, chunk.top, CHUNK);
+    let mut mask: Vec<Option<Face>> = Vec::new();
+    for (direction, (normal, _, _, corners)) in FACES.into_iter().enumerate() {
+        // `d` is the facing axis, `u` and `v` span each flat slice.
+        let d = normal.iter().position(|&c| c != 0).unwrap_or(0);
+        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+        let (wide, tall) = (size[u] as usize, size[v] as usize);
+        for slice in 0..size[d] {
+            mask.clear();
+            for j in 0..tall {
+                for i in 0..wide {
+                    let mut cell = IVec3::ZERO;
+                    (cell[d], cell[u], cell[v]) = (slice, i as i32, j as i32);
+                    mask.push(mesher.face(cell, direction));
                 }
-                let water = pattern(id) == Some(WATER);
-                for (normal, column, light, corners) in FACES {
-                    let n = IVec3::from_array(normal);
-                    let next = area.get(cell + n);
-                    let hidden = if water { next == id || !see_through(next) } else { !see_through(next) };
-                    // The underside of the world is never seen.
-                    if hidden || (y == 0 && n.y < 0) {
+            }
+            for j in 0..tall {
+                let mut i = 0;
+                while i < wide {
+                    let Some(face) = mask[j * wide + i] else {
+                        i += 1;
                         continue;
-                    }
-                    let front = cell + n;
-                    // Deeper under the ground is darker, but never black.
-                    let (sx, sz) = (front.x.clamp(0, 15) as usize, front.z.clamp(0, 15) as usize);
-                    let depth = (sky[sz][sx] - front.y).max(0) as f32;
-                    let daylight = (1.0 - depth / 14.0).max(0.3);
-
-                    let part = &mut parts[water as usize];
-                    let start = part.positions.len() as u32;
-                    // Inset so neighbouring tiles never bleed in.
-                    let (u0, u1) = ((column as f32 + 0.002) / 3.0, (column as f32 + 0.998) / 3.0);
-                    let (v0, v1) = (((id - 1) as f32 + 0.002) / rows, ((id - 1) as f32 + 0.998) / rows);
-                    let mut open = [3; 4];
-                    for (i, (corner, uv)) in corners.iter().zip([[u0, v1], [u1, v1], [u1, v0], [u0, v0]]).enumerate() {
-                        // The two directions, along the face, that lead to this corner.
-                        let toward = IVec3::from_array(corner.map(|c| if c > 0.5 { 1 } else { -1 }));
-                        let mut sides = (0..3).filter(|&axis| n[axis] == 0).map(|axis| {
-                            let mut side = IVec3::ZERO;
-                            side[axis] = toward[axis];
-                            side
-                        });
-                        let (a, b) = (sides.next().unwrap_or_default(), sides.next().unwrap_or_default());
-                        if !water {
-                            let full = |p| {
-                                let id = area.get(p);
-                                id != 0 && pattern(id) != Some(WATER)
-                            };
-                            open[i] = corner_openness(full(front + a), full(front + b), full(front + a + b));
+                    };
+                    let (mut w, mut h) = (1, 1);
+                    if face.mergeable() {
+                        while i + w < wide && mask[j * wide + i + w] == Some(face) {
+                            w += 1;
                         }
-                        let mut position = cell.as_vec3() + Vec3::from_array(*corner);
-                        // The water surface sits a little below the block edge.
-                        if water && corner[1] > 0.5 && area.get(cell + IVec3::Y) != id {
+                        while j + h < tall && (i..i + w).all(|k| mask[(j + h) * wide + k] == Some(face)) {
+                            h += 1;
+                        }
+                    }
+                    for row in j..j + h {
+                        mask[row * wide + i..row * wide + i + w].fill(None);
+                    }
+
+                    let mut origin = Vec3::ZERO;
+                    (origin[d], origin[u], origin[v]) = (slice as f32, i as f32, j as f32);
+                    let mut scale = Vec3::ONE;
+                    (scale[u], scale[v]) = (w as f32, h as f32);
+                    let points = corners.map(|c| origin + Vec3::from_array(c) * scale);
+                    // Texture repeats once per block.
+                    let (across, up) = (points[0].distance(points[1]), points[0].distance(points[3]));
+                    let uvs = [[0.0, up], [across, up], [across, 0.0], [0.0, 0.0]];
+
+                    let part = &mut parts[face.part];
+                    let start = part.positions.len() as u32;
+                    for k in 0..4 {
+                        let mut position = points[k];
+                        if face.lowered && corners[k][1] > 0.5 {
                             position.y -= 0.12;
                         }
                         part.positions.push(position.to_array());
-                        part.uvs.push(uv);
-                        let shade = light * CORNER_SHADE[open[i]] * daylight;
-                        let linear = light_table[(shade * 255.0) as usize];
-                        part.colors.push([linear, linear, linear, 1.0]);
+                        part.uvs.push(uvs[k]);
+                        part.layers.push([face.layer as f32, 0.0]);
+                        let l = light[face.shade[k] as usize];
+                        part.colors.push([l, l, l, 1.0]);
                     }
                     // Split the quad along the diagonal that keeps shadows even.
-                    let order = if open[0] + open[2] >= open[1] + open[3] {
-                        [0, 1, 2, 0, 2, 3]
-                    } else {
-                        [1, 2, 3, 1, 3, 0]
-                    };
-                    part.indices.extend(order.map(|i| start + i));
+                    let s = face.shade.map(u16::from);
+                    let order = if s[0] + s[2] >= s[1] + s[3] { [0, 1, 2, 0, 2, 3] } else { [1, 2, 3, 1, 3, 0] };
+                    part.indices.extend(order.map(|k| start + k));
+                    i += w;
                 }
             }
         }
@@ -321,18 +494,50 @@ mod tests {
         assert_eq!(corner_openness(true, true, false), 0);
     }
 
-    #[test]
-    fn meshes_a_generated_chunk_with_water_separate() {
+    fn mesh_of(set: impl Fn(&mut Chunk)) -> [usize; 4] {
         let blocks = crate::mods::base_mod().unwrap().blocks;
         let mut chunk = Chunk::empty();
-        chunk.set(4, 4, 4, 3);
-        chunk.set(8, 4, 8, 7);
+        set(&mut chunk);
         let empty = Arc::new(Chunk::empty());
         let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
         chunks[4] = Arc::new(chunk);
-        let [solid, water] = chunk_mesh(&Area { chunks }, &blocks);
-        assert_eq!(solid.unwrap().count_vertices(), 24);
-        assert_eq!(water.unwrap().count_vertices(), 24);
+        chunk_mesh(&Area { chunks }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
+    }
+
+    #[test]
+    fn single_blocks_have_six_faces_and_flat_areas_merge() {
+        assert_eq!(mesh_of(|c| c.set(4, 4, 4, 3)), [6, 0, 0, 0]);
+        assert_eq!(mesh_of(|c| c.set(8, 4, 8, 7)), [0, 0, 6, 0]);
+        assert_eq!(mesh_of(|c| c.set(8, 4, 8, 5)), [0, 6, 0, 0]);
+        // A 16 x 16 slab is still only six rectangles.
+        let slab = mesh_of(|c| {
+            for x in 0..16 {
+                for z in 0..16 {
+                    c.set(x, 4, z, 3);
+                }
+            }
+        });
+        assert_eq!(slab.iter().sum::<usize>(), 6, "{slab:?}");
+    }
+
+    #[test]
+    fn buried_leaves_turn_solid() {
+        // A 3x3x3 ball of leaves: only the centre has all six neighbours.
+        let cube = |n: i32| {
+            mesh_of(|c| {
+                for x in 0..n {
+                    for y in 0..n {
+                        for z in 0..n {
+                            c.set(4 + x, 4 + y, 4 + z, 5);
+                        }
+                    }
+                }
+            })
+        };
+        let [solid, cutout, ..] = cube(3);
+        assert!(solid > 0, "the buried centre is drawn solid");
+        assert!(cutout > 0, "the outside stays see-through");
+        assert_eq!(cube(1)[OPAQUE], 0);
     }
 
     #[test]

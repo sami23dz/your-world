@@ -4,6 +4,8 @@ pub mod noise;
 pub mod world;
 
 mod controls;
+mod horizon;
+mod material;
 mod player;
 mod render;
 mod stream;
@@ -29,7 +31,7 @@ pub fn main() {
             }),
             ..default()
         }))
-        .add_plugins(FrameTimeDiagnosticsPlugin::default())
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<controls::Intent>()
@@ -43,6 +45,9 @@ pub fn main() {
                 player::move_player,
                 player::edit_blocks,
                 stream::stream_chunks,
+                stream::hide_caves,
+                horizon::stream_horizon,
+                stream::auto_quality,
                 player::show_status,
                 controls::update_hud,
             )
