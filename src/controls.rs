@@ -191,9 +191,9 @@ fn circle(center: Vec2, radius: f32, fill: Color, edge: Color) -> impl Bundle {
     )
 }
 
-const PARCHMENT: Color = Color::srgba(1.0, 0.94, 0.78, 0.85);
-const INK: Color = Color::srgba(0.12, 0.09, 0.16, 0.38);
-const GOLD: Color = Color::srgb(1.0, 0.8, 0.3);
+pub(crate) const PARCHMENT: Color = Color::srgba(1.0, 0.94, 0.78, 0.85);
+pub(crate) const INK: Color = Color::srgba(0.12, 0.09, 0.16, 0.38);
+pub(crate) const GOLD: Color = Color::srgb(1.0, 0.8, 0.3);
 
 #[derive(Component)]
 pub struct Hud;
