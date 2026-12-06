@@ -13,7 +13,7 @@ Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-7.
 
 ## Menu
 
-The game opens on a main menu (Play, Settings, Quit) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings is empty for now (it only has Back). Nothing is saved from the menu.
+The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings is empty for now (it only has Back). Nothing is saved from the menu.
 
 Wind is a flutter in the leaf texture (leaves only; grass blocks stay still).
 

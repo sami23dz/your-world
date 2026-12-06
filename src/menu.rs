@@ -9,7 +9,7 @@ use bevy::{
 };
 
 use crate::clock::Clock;
-use crate::controls::{GOLD, INK, Intent, PARCHMENT};
+use crate::controls::Intent;
 use crate::player::{Player, Status};
 use crate::save::PlayerState;
 use crate::stream::Terrain;
@@ -18,6 +18,11 @@ use crate::world::HEIGHT;
 /// The time of day the menu starts at: a bright morning, whatever time the world was left at.
 pub const MENU_TIME: f32 = 0.36;
 const RADIUS: f32 = 34.0;
+const PANEL: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
+const BUTTON: Color = Color::srgba(0.0, 0.0, 0.0, 0.35);
+const EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.35);
+const TEXT: Color = Color::srgb(0.96, 0.96, 0.96);
+const GLOW: Color = Color::srgba(1.0, 1.0, 1.0, 0.9);
 /// Radians per second: one lap takes about three minutes.
 const SPEED: f32 = 0.035;
 /// How far above the highest ground ahead the camera stays.
@@ -63,30 +68,38 @@ fn spawn_panel(commands: &mut Commands, title: &str, choices: &[(&str, Choice)])
             Node {
                 width: percent(100),
                 height: percent(100),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
+                justify_content: JustifyContent::FlexStart,
+                align_items: AlignItems::FlexEnd,
+                padding: UiRect::all(px(24)),
                 ..default()
             },
         ))
         .with_children(|root| {
+            // Small version number, bottom right.
+            root.spawn((
+                Text::new(format!("v{}", env!("CARGO_PKG_VERSION"))),
+                TextFont { font_size: FontSize::Px(12.0), ..default() },
+                TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),
+                TextShadow::default(),
+                Node { position_type: PositionType::Absolute, right: px(12), bottom: px(8), ..default() },
+            ));
             root.spawn((
                 Node {
                     flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(12),
+                    align_items: AlignItems::FlexStart,
+                    row_gap: px(10),
                     padding: UiRect::axes(px(34), px(24)),
                     border: UiRect::all(px(2)),
-                    border_radius: BorderRadius::all(px(14)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.12, 0.09, 0.16, 0.42)),
-                BorderColor::all(PARCHMENT),
+                BackgroundColor(PANEL),
+                BorderColor::all(EDGE),
             ))
             .with_children(|panel| {
                 panel.spawn((
                     Text::new(title),
                     TextFont { font_size: FontSize::Px(44.0), ..default() },
-                    TextColor(PARCHMENT),
+                    TextColor(TEXT),
                     TextShadow::default(),
                     Node { margin: UiRect::bottom(px(10)), ..default() },
                 ));
@@ -103,16 +116,16 @@ fn spawn_panel(commands: &mut Commands, title: &str, choices: &[(&str, Choice)])
                                 justify_content: JustifyContent::Center,
                                 align_items: AlignItems::Center,
                                 border: UiRect::all(px(2)),
-                                border_radius: BorderRadius::all(px(10)),
                                 ..default()
                             },
-                            BackgroundColor(INK),
-                            BorderColor::all(PARCHMENT),
+                            BackgroundColor(BUTTON),
+                            BorderColor::all(EDGE),
+                            BoxShadow::new(Color::NONE, px(0), px(0), px(1), px(10)),
                         ))
                         .with_child((
                             Text::new(label),
                             TextFont { font_size: FontSize::Px(20.0), ..default() },
-                            TextColor(PARCHMENT),
+                            TextColor(TEXT),
                         ));
                 }
             });
@@ -140,12 +153,21 @@ pub fn show(mut commands: Commands, screen: Res<Screen>, old: Query<Entity, With
     }
 }
 
-/// Lights up the button under the pointer or finger.
-pub fn highlight(mut buttons: Query<(&mut BackgroundColor, &Hovered, Has<Pressed>), With<Choice>>) {
-    for (mut color, hovered, pressed) in &mut buttons {
-        let want = if pressed || hovered.get() { GOLD.with_alpha(0.55) } else { INK };
-        if color.0 != want {
-            color.0 = want;
+/// A button under the pointer or finger glows white.
+pub fn highlight(
+    mut buttons: Query<(&mut BackgroundColor, &mut BorderColor, &mut BoxShadow, &Hovered, Has<Pressed>), With<Choice>>,
+) {
+    for (mut fill, mut edge, mut glow, hovered, pressed) in &mut buttons {
+        let lit = pressed || hovered.get();
+        let (want_fill, want_edge, want_glow) = if lit {
+            (Color::srgba(0.0, 0.0, 0.0, 0.85), GLOW, Color::srgba(1.0, 1.0, 1.0, 0.6))
+        } else {
+            (BUTTON, EDGE, Color::NONE)
+        };
+        if fill.0 != want_fill {
+            fill.0 = want_fill;
+            *edge = BorderColor::all(want_edge);
+            *glow = BoxShadow::new(want_glow, px(0), px(0), px(1), px(10));
         }
     }
 }
