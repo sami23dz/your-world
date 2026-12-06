@@ -1,6 +1,6 @@
 // One shader for chunks and for the distant horizon.
 import bevy_pbr::render::{forward_io::VertexOutput, mesh_view_bindings::view};
-import bevy_pbr::render::mesh_view_bindings::lights;
+import bevy_pbr::render::mesh_view_bindings::{lights, globals};
 import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 
@@ -21,7 +21,15 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let away = mesh.world_position.xyz - view.world_position;
     var color = vec4<f32>(1.0);
     @if(!HORIZON) {
-        color = textureSample(layers, layers_sampler, mesh.uv, u32(mesh.uv_b.x + 0.5));
+        var uv = mesh.uv;
+        // Wind: gusts roll across the treetops, so leaves flutter.
+        @if(CUTOUT) {
+            let p = mesh.world_position.xyz;
+            let gust = sin(globals.time * 1.6 + p.x * 0.35 + p.z * 0.22);
+            let flutter = sin(globals.time * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
+            uv = uv + vec2<f32>(gust + 0.4 * flutter, 0.6 * (gust - flutter)) * 0.045;
+        }
+        color = textureSample(layers, layers_sampler, uv, u32(mesh.uv_b.x + 0.5));
         // Only see-through blocks discard: it slows phone GPUs down.
         @if(CUTOUT) {
             if color.a < 0.5 {

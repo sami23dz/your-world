@@ -9,10 +9,11 @@ use bevy::{
     prelude::*,
 };
 
-use crate::clock::{Clock, START_TIME};
+use crate::clock::Clock;
 use crate::controls::{Action, HOTBAR, Intent};
 use crate::horizon::Horizon;
 use crate::material::{BlockMaterial, Kind};
+use crate::menu::{Home, MENU_TIME, Screen};
 use crate::stream::{START_VIEW, Terrain, fog_range};
 use crate::world::{CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
 use crate::{Blocks, Rules, generate::Generator, mods, render, save};
@@ -74,10 +75,9 @@ pub fn setup(
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 % 1_000_000_000)
     });
     info!("World seed {seed}{}", if saved.is_some() { " (continuing a saved world)" } else { "" });
-    let clock = Clock::new(
-        saved.as_ref().map_or(START_TIME, |s| s.time),
-        registry.setting("day_length", 600.0),
-    );
+    // The menu shows a bright morning; Play goes back to the time the world was left at.
+    let saved_time = saved.as_ref().map_or(crate::clock::START_TIME, |s| s.time);
+    let clock = Clock::new(MENU_TIME, registry.setting("day_length", 600.0));
     let generator = Generator::new(seed, &registry);
     let spawn = generator.spawn();
     commands.insert_resource(Rules(Arc::new(registry.clone())));
@@ -111,16 +111,16 @@ pub fn setup(
     commands.insert_resource(Horizon::new(far, ["grass", "stone", "sand", "water", "leaves"].map(color)));
     commands.insert_resource(Blocks(registry.blocks));
 
-    let start = saved.as_ref().and_then(|s| s.player);
-    let player = Player {
-        feet: start.map_or(spawn.as_vec3() + Vec3::new(0.5, 0.0, 0.5), |p| p.feet),
-        yaw: start.map_or(0.0, |p| p.yaw),
-        pitch: start.map_or(-0.1, |p| p.pitch.clamp(-1.54, 1.54)),
-        flying: start.is_some_and(|p| p.flying),
-        height: STAND_HEIGHT,
-        since_jump_tap: 1.0,
-        ..default()
-    };
+    let start = saved.as_ref().and_then(|s| s.player).unwrap_or(save::PlayerState {
+        feet: spawn.as_vec3() + Vec3::new(0.5, 0.0, 0.5),
+        yaw: 0.0,
+        pitch: -0.1,
+        flying: false,
+    });
+    commands.insert_resource(Home { player: start, time: saved_time });
+    commands.insert_resource(Screen::Menu);
+    let mut player = Player::default();
+    player.restore(start);
     commands.spawn((
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { fov: 70f32.to_radians(), ..default() }),
@@ -134,6 +134,8 @@ pub fn setup(
     ));
     commands.spawn((
         Status,
+        // Shown once the game starts.
+        Visibility::Hidden,
         Text::default(),
         TextFont { font_size: FontSize::Px(13.0), ..default() },
         TextShadow::default(),
@@ -308,6 +310,26 @@ pub fn run_mods(time: Res<Time>, mut wait: Local<f32>, rules: Res<Rules>, mut te
 }
 
 impl Player {
+    /// Puts the player back where a save left them.
+    pub fn restore(&mut self, state: save::PlayerState) {
+        self.feet = state.feet;
+        self.yaw = state.yaw;
+        self.pitch = state.pitch.clamp(-1.54, 1.54);
+        self.flying = state.flying;
+        self.height = STAND_HEIGHT;
+        self.fall = 0.0;
+        self.grounded = false;
+        self.since_jump_tap = 1.0;
+        self.cooldown = [0.0; 2];
+    }
+
+    /// Holds the player in the air while the menu camera flies, so the world keeps loading around it.
+    pub fn hover(&mut self, feet: Vec3) {
+        self.feet = feet;
+        self.flying = true;
+        self.fall = 0.0;
+    }
+
     pub fn state(&self) -> save::PlayerState {
         save::PlayerState { feet: self.feet, yaw: self.yaw, pitch: self.pitch, flying: self.flying }
     }
