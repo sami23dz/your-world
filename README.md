@@ -13,7 +13,7 @@ Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-7.
 
 ## Menu
 
-The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings is empty for now (it only has Back). Nothing is saved from the menu.
+The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings has two tabs. **Video**: view distance, shadows, field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
 
 Wind is a flutter in the leaf texture (leaves only; grass blocks stay still).
 
