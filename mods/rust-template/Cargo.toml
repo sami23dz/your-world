@@ -1,0 +1,16 @@
+[package]
+name = "ruby_ore"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+# Keeps this crate separate from the game's own build.
+[workspace]

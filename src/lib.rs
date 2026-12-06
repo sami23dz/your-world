@@ -1,6 +1,9 @@
+pub mod clock;
 pub mod generate;
 pub mod mods;
 pub mod noise;
+pub mod save;
+pub mod water;
 pub mod world;
 
 mod controls;
@@ -14,10 +17,14 @@ mod stream;
 use bevy::window::WindowMode;
 use bevy::{diagnostic::FrameTimeDiagnosticsPlugin, prelude::*, winit::WinitSettings};
 
-use mods::BlockType;
+use mods::{BlockType, Registry};
 
 #[derive(Resource)]
 pub struct Blocks(pub Vec<BlockType>);
+
+/// The loaded mods, asked about player actions and given time to run their logic.
+#[derive(Resource)]
+pub struct Rules(pub std::sync::Arc<Registry>);
 
 #[bevy_main]
 pub fn main() {
@@ -42,14 +49,18 @@ pub fn main() {
             (
                 controls::build_hud,
                 controls::read_input,
+                clock::tick_clock,
                 player::move_player,
                 player::edit_blocks,
+                player::run_mods,
+                stream::flow_water,
                 stream::stream_chunks,
                 stream::hide_caves,
                 horizon::stream_horizon,
                 stream::auto_quality,
                 player::show_status,
                 controls::update_hud,
+                save::autosave,
             )
                 .chain(),
         )
