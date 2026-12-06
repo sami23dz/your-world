@@ -14,6 +14,7 @@ use bevy::{
 use crate::Blocks;
 use crate::generate::Generator;
 use crate::lighting::{MAX_SHADOWS, Quality};
+use crate::settings::Settings;
 use crate::material::BlockMaterial;
 use crate::player::Player;
 use crate::render::{Area, ChunkMeshes, DEEP, chunk_mesh};
@@ -273,24 +274,38 @@ pub fn auto_quality(
     mut quality: ResMut<Quality>,
     mut raised_again: Local<f32>,
     mut materials: ResMut<Assets<BlockMaterial>>,
+    settings: Res<Settings>,
 ) {
     let dt = time.delta_secs().min(0.1);
+    // What the player chose stays as chosen; only "Auto" follows the frame rate.
+    let (auto_view, auto_shadows) = (settings.view.is_none(), settings.shadows.is_none());
+    if let Some(view) = settings.view
+        && terrain.view != view
+    {
+        terrain.view = view;
+    }
+    if let Some(shadows) = settings.shadows.map(|s| s.min(MAX_SHADOWS))
+        && quality.shadows != shadows
+    {
+        quality.shadows = shadows;
+    }
     // Loading the first chunks is not a fair test.
-    if time.elapsed_secs() > 15.0
+    if (auto_view || auto_shadows)
+        && time.elapsed_secs() > 15.0
         && let Some(fps) = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|d| d.smoothed())
     {
         let now = time.elapsed_secs();
         // Shadows are the first thing given up and the last thing earned back.
         match judge(&mut pace, fps as f32, dt) {
-            -1 if quality.shadows > 0 => {
+            -1 if auto_shadows && quality.shadows > 0 => {
                 quality.shadows -= 1;
                 *raised_again = now + 90.0;
             }
-            -1 => terrain.view = (terrain.view - 1).max(MIN_VIEW),
-            1 if terrain.view < 6 => terrain.view += 1,
-            1 if quality.shadows < 1 && now > *raised_again => quality.shadows = 1,
-            1 if terrain.view < MAX_VIEW => terrain.view += 1,
-            1 if quality.shadows < MAX_SHADOWS && now > *raised_again => quality.shadows = MAX_SHADOWS,
+            -1 if auto_view => terrain.view = (terrain.view - 1).max(MIN_VIEW),
+            1 if auto_view && terrain.view < 6 => terrain.view += 1,
+            1 if auto_shadows && quality.shadows < 1 && now > *raised_again => quality.shadows = 1,
+            1 if auto_view && terrain.view < MAX_VIEW => terrain.view += 1,
+            1 if auto_shadows && quality.shadows < MAX_SHADOWS && now > *raised_again => quality.shadows = MAX_SHADOWS,
             _ => {}
         }
     }
