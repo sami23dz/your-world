@@ -10,6 +10,7 @@ mod controls;
 #[allow(dead_code)]
 mod horizon;
 mod lighting;
+mod particles;
 mod material;
 mod player;
 mod render;
@@ -41,14 +42,14 @@ pub fn main() {
             }),
             ..default()
         }))
-        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin))
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<lighting::Quality>()
         .insert_resource(bevy::light::DirectionalLightShadowMap { size: 1024 })
         .init_resource::<controls::Intent>()
         .init_resource::<controls::Fingers>()
-        .add_systems(Startup, (player::setup, sky::spawn, lighting::spawn).chain())
+        .add_systems(Startup, (player::setup, sky::spawn, lighting::spawn, particles::spawn).chain())
         .add_systems(
             Update,
             (
@@ -58,6 +59,7 @@ pub fn main() {
                 player::move_player,
                 sky::update,
                 lighting::update,
+                particles::update,
                 player::edit_blocks,
                 player::run_mods,
                 stream::flow_water,
