@@ -27,6 +27,12 @@ pub struct BlockMaterial {
     pub sky: LinearRgba,
     #[uniform(3)]
     pub range: Vec4,
+    /// Direction to the sun and how strongly haze glows toward it.
+    #[uniform(4)]
+    pub sun: Vec4,
+    /// Haze colour on the sun's side, and the amount of low mist in alpha.
+    #[uniform(5)]
+    pub warm: LinearRgba,
     pub kind: Kind,
 }
 

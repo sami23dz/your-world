@@ -53,6 +53,56 @@ impl Clock {
     }
 }
 
+impl Clock {
+    /// Unit vector to the sun (x east, y up). The moon is on the opposite side.
+    pub fn sun_dir(&self) -> Vec3 {
+        let a = (self.time - 0.25) * std::f32::consts::TAU;
+        Vec3::new(a.cos(), a.sin(), 0.3).normalize()
+    }
+
+    /// How strongly haze glows toward the sun: strongest at sunrise and sunset.
+    pub fn glow(&self) -> f32 {
+        let s = self.sun();
+        smooth(-0.15, 0.02, s) * (1.0 - smooth(0.0, 0.7, s))
+    }
+
+    /// Colour of the haze on the sun's side of the sky.
+    pub fn warm(&self) -> [f32; 3] {
+        let h = smooth(0.0, 0.6, self.sun());
+        [1.0, 0.62 + 0.33 * h, 0.38 + 0.47 * h]
+    }
+
+    /// Low morning and evening mist, thickest when the sun is near the horizon.
+    pub fn mist(&self) -> f32 {
+        let s = self.sun();
+        0.1 + 0.5 * smooth(-0.05, 0.05, s) * (1.0 - smooth(0.05, 0.45, s))
+    }
+
+    /// Colour of the sky straight overhead.
+    pub fn zenith(&self) -> [f32; 3] {
+        const DAY: [f32; 3] = [0.16, 0.40, 0.84];
+        const NIGHT: [f32; 3] = [0.004, 0.008, 0.03];
+        const DUSK: [f32; 3] = [0.30, 0.28, 0.52];
+        let day = self.daylight();
+        let low = (1.0 - (self.sun() / 0.25).abs().min(1.0)).powi(2) * 0.5;
+        std::array::from_fn(|i| {
+            let base = NIGHT[i] + (DAY[i] - NIGHT[i]) * day;
+            base + (DUSK[i] - base) * low
+        })
+    }
+
+    /// `sun` uniform of the shaders: direction and glow.
+    pub fn sun_uniform(&self) -> Vec4 {
+        self.sun_dir().extend(self.glow())
+    }
+
+    /// `warm` uniform of the shaders: sun-side haze colour and mist amount.
+    pub fn warm_uniform(&self) -> LinearRgba {
+        let [r, g, b] = self.warm();
+        LinearRgba::new(r, g, b, self.mist())
+    }
+}
+
 /// Moves the clock and repaints the sky and the blocks when it has changed enough to see.
 pub fn tick_clock(
     time: Res<Time>,
@@ -77,6 +127,8 @@ pub fn tick_clock(
     let daylight = clock.daylight();
     for (_, material) in materials.iter_mut() {
         material.sky = sky;
+        material.sun = clock.sun_uniform();
+        material.warm = clock.warm_uniform();
         material.range.w = daylight;
     }
 }
@@ -104,6 +156,18 @@ mod tests {
             let [r, _, b] = at(t).sky();
             assert!(r > b, "dusk should be reddish at {t}: {r} {b}");
         }
+    }
+
+    #[test]
+    fn sun_rises_in_the_east_and_glows_at_the_horizon() {
+        assert!(at(0.5).sun_dir().y > 0.9);
+        assert!(at(0.0).sun_dir().y < -0.9);
+        assert!(at(0.27).sun_dir().x > 0.5, "sunrise is in the east");
+        assert!(at(0.73).sun_dir().x < -0.5, "sunset is in the west");
+        assert!(at(0.27).glow() > 0.5);
+        assert!(at(0.5).glow() < 0.05);
+        assert!(at(0.0).glow() < 0.05);
+        assert!(at(0.27).mist() > at(0.5).mist());
     }
 
     #[test]

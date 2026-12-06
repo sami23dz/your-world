@@ -88,7 +88,14 @@ pub fn setup(
     let layers = images.add(render::layers(&registry.blocks));
     let range = Vec4::new(horizon::REACH * 0.45, horizon::REACH * 0.95, 64.0, clock.daylight());
     let [solid, cutout, water, far] = [Kind::Opaque, Kind::Cutout, Kind::Water, Kind::Horizon]
-        .map(|kind| materials.add(BlockMaterial { layers: layers.clone(), sky: SKY.to_linear(), range, kind }));
+        .map(|kind| materials.add(BlockMaterial {
+            layers: layers.clone(),
+            sky: SKY.to_linear(),
+            range,
+            sun: clock.sun_uniform(),
+            warm: clock.warm_uniform(),
+            kind,
+        }));
     let mut terrain = Terrain::new(generator, registry.id("water"), [solid, cutout, water]);
     if let Some(saved) = &saved {
         terrain.world.load_edits(saved.edits.clone());

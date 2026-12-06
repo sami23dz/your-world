@@ -11,6 +11,7 @@ mod horizon;
 mod material;
 mod player;
 mod render;
+mod sky;
 mod stream;
 
 #[cfg(target_os = "android")]
@@ -38,12 +39,12 @@ pub fn main() {
             }),
             ..default()
         }))
-        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin))
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<controls::Intent>()
         .init_resource::<controls::Fingers>()
-        .add_systems(Startup, player::setup)
+        .add_systems(Startup, (player::setup, sky::spawn).chain())
         .add_systems(
             Update,
             (
@@ -51,6 +52,7 @@ pub fn main() {
                 controls::read_input,
                 clock::tick_clock,
                 player::move_player,
+                sky::update,
                 player::edit_blocks,
                 player::run_mods,
                 stream::flow_water,
