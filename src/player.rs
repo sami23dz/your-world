@@ -10,10 +10,10 @@ use bevy::{
 };
 
 use crate::clock::{Clock, START_TIME};
-use crate::controls::{Action, Intent};
-use crate::horizon::{self, Horizon};
+use crate::controls::{Action, HOTBAR, Intent};
+use crate::horizon::Horizon;
 use crate::material::{BlockMaterial, Kind};
-use crate::stream::Terrain;
+use crate::stream::{START_VIEW, Terrain, fog_range};
 use crate::world::{CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
 use crate::{Blocks, Rules, generate::Generator, mods, render, save};
 
@@ -86,7 +86,8 @@ pub fn setup(
     commands.insert_resource(Atlas(atlas));
     // Shading is baked into vertex colors: cheap on phones.
     let layers = images.add(render::layers(&registry.blocks));
-    let range = Vec4::new(horizon::REACH * 0.45, horizon::REACH * 0.95, 64.0, clock.daylight());
+    let (fog_start, fog_end) = fog_range(START_VIEW);
+    let range = Vec4::new(fog_start, fog_end, 64.0, clock.daylight());
     let [solid, cutout, water, far] = [Kind::Opaque, Kind::Cutout, Kind::Water, Kind::Horizon]
         .map(|kind| materials.add(BlockMaterial {
             layers: layers.clone(),
@@ -145,6 +146,7 @@ pub fn show_status(
     mut wait: Local<f32>,
     diagnostics: Res<DiagnosticsStore>,
     terrain: Res<Terrain>,
+    quality: Res<crate::lighting::Quality>,
     player: Single<&Player>,
     mut text: Single<&mut Text, With<Status>>,
 ) {
@@ -160,8 +162,14 @@ pub fn show_status(
     let p = player.feet.floor().as_ivec3();
     let column = terrain.generator.column(p.x, p.z);
     text.0 = format!(
-        "Seed {}   FPS {fps:.0}   View {}\n{} {} {}   {:?}",
-        terrain.generator.seed, terrain.view, p.x, p.y, p.z, column.biome
+        "Seed {}   FPS {fps:.0}   View {}   Shadows {}\n{} {} {}   {:?}",
+        terrain.generator.seed,
+        terrain.view,
+        quality.name(),
+        p.x,
+        p.y,
+        p.z,
+        column.biome
     );
 }
 
@@ -262,7 +270,11 @@ pub fn edit_blocks(
         player.cooldown[slot] = REPEAT;
         let (cell, id) = match action {
             Action::Break => (hit, 0),
-            _ => (front, intent.selected as u8 + 1),
+            // The hotbar is empty until there is an inventory to fill it.
+            _ => match HOTBAR[intent.selected] {
+                Some(id) => (front, id),
+                None => continue,
+            },
         };
         if id != 0 && World::overlaps_player(cell, player.feet, player.height) {
             continue;

@@ -57,13 +57,13 @@ impl Material for BlockMaterial {
         }
     }
 
-    // No depth prepass or shadows: the camera uses neither.
+    // No depth prepass, but blocks cast sun shadows when the quality level allows.
     fn enable_prepass() -> bool {
         false
     }
 
     fn enable_shadows() -> bool {
-        false
+        true
     }
 
     fn specialize(

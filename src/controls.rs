@@ -42,6 +42,9 @@ pub struct StickBase;
 #[derive(Component)]
 pub struct Slot(usize);
 
+/// What each hotbar slot places. Empty until there is an inventory to fill it.
+pub const HOTBAR: [Option<u8>; 9] = [None; 9];
+
 fn stick_center(screen: Vec2) -> Vec2 {
     Vec2::new(125.0, screen.y - 112.0)
 }
@@ -90,12 +93,11 @@ pub fn read_input(
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     window: Single<&Window>,
-    registry: Res<crate::Blocks>,
     mut fingers: ResMut<Fingers>,
     mut intent: ResMut<Intent>,
 ) {
     let screen = Vec2::new(window.width(), window.height());
-    let slots = registry.0.len();
+    let slots = HOTBAR.len();
     let was_held = intent.held;
     intent.movement = Vec2::ZERO;
     intent.look = Vec2::ZERO;
@@ -148,7 +150,17 @@ pub fn read_input(
         intent.held[action as usize] |= keys.pressed(key);
         tapped[action as usize] |= keys.just_pressed(key);
     }
-    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7];
+    let digits = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ];
     for (index, key) in digits.into_iter().enumerate().take(slots) {
         if keys.just_pressed(key) {
             intent.selected = index;
@@ -191,7 +203,6 @@ pub fn build_hud(
     mut commands: Commands,
     window: Single<&Window>,
     old: Query<Entity, With<Hud>>,
-    registry: Res<crate::Blocks>,
     atlas: Res<crate::player::Atlas>,
     mut last: Local<Vec2>,
 ) {
@@ -223,8 +234,8 @@ pub fn build_hud(
                 TextColor(PARCHMENT),
             ));
         }
-        let left = (screen.x - registry.0.len() as f32 * SLOT) * 0.5;
-        for index in 0..registry.0.len() {
+        let left = (screen.x - HOTBAR.len() as f32 * SLOT) * 0.5;
+        for index in 0..HOTBAR.len() {
             hud.spawn((
                 Slot(index),
                 Node {
@@ -239,10 +250,14 @@ pub fn build_hud(
                 },
                 BorderColor::all(INK),
             ))
-            .with_child((
-                ImageNode::new(atlas.0.clone()).with_rect(crate::render::tile_rect(index, 1)),
-                Node { width: percent(100), height: percent(100), ..default() },
-            ));
+            .with_children(|slot| {
+                if let Some(id) = HOTBAR[index] {
+                    slot.spawn((
+                        ImageNode::new(atlas.0.clone()).with_rect(crate::render::tile_rect(id as usize - 1, 1)),
+                        Node { width: percent(100), height: percent(100), ..default() },
+                    ));
+                }
+            });
         }
         // Crosshair.
         hud.spawn(circle(screen * 0.5, 3.0, Color::WHITE, INK));

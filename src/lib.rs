@@ -7,7 +7,9 @@ pub mod water;
 pub mod world;
 
 mod controls;
+#[allow(dead_code)]
 mod horizon;
+mod lighting;
 mod material;
 mod player;
 mod render;
@@ -42,9 +44,11 @@ pub fn main() {
         .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
+        .init_resource::<lighting::Quality>()
+        .insert_resource(bevy::light::DirectionalLightShadowMap { size: 1024 })
         .init_resource::<controls::Intent>()
         .init_resource::<controls::Fingers>()
-        .add_systems(Startup, (player::setup, sky::spawn).chain())
+        .add_systems(Startup, (player::setup, sky::spawn, lighting::spawn).chain())
         .add_systems(
             Update,
             (
@@ -53,12 +57,12 @@ pub fn main() {
                 clock::tick_clock,
                 player::move_player,
                 sky::update,
+                lighting::update,
                 player::edit_blocks,
                 player::run_mods,
                 stream::flow_water,
                 stream::stream_chunks,
                 stream::hide_caves,
-                horizon::stream_horizon,
                 stream::auto_quality,
                 player::show_status,
                 controls::update_hud,

@@ -13,7 +13,7 @@ use bevy::{
 
 use crate::Blocks;
 use crate::generate::Generator;
-use crate::horizon::Horizon;
+use crate::lighting::{MAX_SHADOWS, Quality};
 use crate::material::BlockMaterial;
 use crate::player::Player;
 use crate::render::{Area, ChunkMeshes, DEEP, chunk_mesh};
@@ -23,7 +23,13 @@ use crate::world::{CHUNK, Chunk, World, chunk_of};
 /// View distance in chunks, adjusted automatically within these limits.
 pub const MIN_VIEW: i32 = 3;
 pub const MAX_VIEW: i32 = 8;
-const START_VIEW: i32 = 5;
+pub const START_VIEW: i32 = 5;
+
+/// Where the distance haze starts and where it hides the end of the loaded world.
+pub fn fog_range(view: i32) -> (f32, f32) {
+    let end = (view * CHUNK - 8) as f32;
+    (end * 0.55, end)
+}
 const MAX_TASKS: usize = 6;
 /// Water moves this often, works on this many cells each time, and its changes
 /// are redrawn a few chunks per frame so a big flood never stalls a phone.
@@ -264,7 +270,8 @@ pub fn auto_quality(
     diagnostics: Res<DiagnosticsStore>,
     mut pace: Local<Pace>,
     mut terrain: ResMut<Terrain>,
-    horizon: Res<Horizon>,
+    mut quality: ResMut<Quality>,
+    mut raised_again: Local<f32>,
     mut materials: ResMut<Assets<BlockMaterial>>,
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -272,22 +279,43 @@ pub fn auto_quality(
     if time.elapsed_secs() > 15.0
         && let Some(fps) = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|d| d.smoothed())
     {
-        let view = (terrain.view + judge(&mut pace, fps as f32, dt)).clamp(MIN_VIEW, MAX_VIEW);
-        if view != terrain.view {
-            terrain.view = view;
+        let now = time.elapsed_secs();
+        // Shadows are the first thing given up and the last thing earned back.
+        match judge(&mut pace, fps as f32, dt) {
+            -1 if quality.shadows > 0 => {
+                quality.shadows -= 1;
+                *raised_again = now + 90.0;
+            }
+            -1 => terrain.view = (terrain.view - 1).max(MIN_VIEW),
+            1 if terrain.view < 6 => terrain.view += 1,
+            1 if quality.shadows < 1 && now > *raised_again => quality.shadows = 1,
+            1 if terrain.view < MAX_VIEW => terrain.view += 1,
+            1 if quality.shadows < MAX_SHADOWS && now > *raised_again => quality.shadows = MAX_SHADOWS,
+            _ => {}
         }
     }
-    // The horizon starts just inside the farthest real chunks.
-    let hole = ((terrain.view - 1) * CHUNK) as f32;
-    let stale = materials.get(&horizon.material).is_some_and(|m| m.range.z != hole);
-    if stale && let Some(mut material) = materials.get_mut(&horizon.material) {
-        material.range.z = hole;
+    // Haze hides where the loaded world ends.
+    let (start, end) = fog_range(terrain.view);
+    for (_, material) in materials.iter_mut() {
+        if material.range.y != end {
+            material.range.x = start;
+            material.range.y = end;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn haze_ends_inside_the_loaded_world() {
+        for view in MIN_VIEW..=MAX_VIEW {
+            let (start, end) = fog_range(view);
+            assert!(start < end && end < (view * CHUNK) as f32, "{view}: {start} {end}");
+        }
+        assert!(fog_range(8).1 > fog_range(3).1);
+    }
 
     #[test]
     fn quality_reacts_only_to_lasting_changes() {

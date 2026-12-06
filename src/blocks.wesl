@@ -1,5 +1,8 @@
 // One shader for chunks and for the distant horizon.
 import bevy_pbr::render::{forward_io::VertexOutput, mesh_view_bindings::view};
+import bevy_pbr::render::mesh_view_bindings::lights;
+import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
+import bevy_pbr::render::shadows::fetch_directional_shadow;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var layers: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var layers_sampler: sampler;
@@ -33,8 +36,32 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
     color = color * mesh.color;
+    // The face direction, found from the screen, always turned toward the viewer.
+    let flat_normal = normalize(cross(dpdx(mesh.world_position.xyz), dpdy(mesh.world_position.xyz)));
+    let n = faceForward(flat_normal, away, flat_normal);
+    // Real sun shadows, when the quality level has them on.
+    var shadow = 1.0;
+    @if(!HORIZON) {
+        if lights.n_directional_lights > 0u
+            && (lights.directional_lights[0u].flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            let view_z = dot(
+                vec4<f32>(
+                    view.view_from_world[0].z,
+                    view.view_from_world[1].z,
+                    view.view_from_world[2].z,
+                    view.view_from_world[3].z
+                ),
+                mesh.world_position
+            );
+            shadow = fetch_directional_shadow(0u, mesh.world_position, n, view_z, mesh.position.xy);
+        }
+    }
+    // Sky light from all around, plus the sun by the angle it strikes the face.
+    let ambient = (0.52 + 0.12 * n.y) * vec3<f32>(0.96, 0.99, 1.04);
+    let sun_color = mix(vec3<f32>(1.0, 0.97, 0.9), warm.rgb, sun.w * 0.7);
+    let day_lit = ambient + sun_color * (0.38 * max(dot(n, sun.xyz), 0.0) * shadow);
     // Night makes everything darker and bluer, but never pitch black.
-    let lit = mix(vec3<f32>(0.14, 0.18, 0.36), vec3<f32>(1.0), range.w);
+    let lit = mix(vec3<f32>(0.14, 0.18, 0.36), day_lit, range.w);
     color = vec4<f32>(color.rgb * lit, color.a);
     let dist = length(away.xz);
     // Haze glows warm toward the sun, exactly like the sky dome at the horizon.
