@@ -1,5 +1,6 @@
 //! The first-person player.
 
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::{
@@ -8,16 +9,19 @@ use bevy::{
     prelude::*,
 };
 
+use crate::clock::{Clock, START_TIME};
 use crate::controls::{Action, Intent};
 use crate::horizon::{self, Horizon};
 use crate::material::{BlockMaterial, Kind};
 use crate::stream::Terrain;
 use crate::world::{CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
-use crate::{Blocks, generate::Generator, mods, render};
+use crate::{Blocks, Rules, generate::Generator, mods, render, save};
 
 const REACH: f32 = 6.0;
 const REPEAT: f32 = 0.25;
 const SKY: Color = Color::srgb(0.55, 0.77, 0.97);
+/// How often mods get to run their `on_tick`.
+const MOD_TICK: f32 = 0.1;
 
 #[derive(Resource)]
 pub struct Atlas(pub Handle<Image>);
@@ -43,30 +47,55 @@ pub fn setup(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<BlockMaterial>>,
 ) {
-    let registry = mods::base_mod().unwrap_or_else(|error| {
+    let mut registry = mods::base_mod().unwrap_or_else(|error| {
         error!("Base mod failed: {error:?}");
         commands.spawn(Text::new(format!("Base mod FAILED: {error:?}")));
         mods::Registry::default()
     });
-    // A new world every launch. YW_SEED repeats one on desktop.
-    let seed = std::env::var("YW_SEED")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or_else(|| {
-            SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 % 1_000_000_000)
-        });
-    info!("World seed {seed}");
+    // Extra mods: any .wat or .wasm file in the "mods" folder next to the saves.
+    let folder = save::folder();
+    mods::load_folder(&mut registry, &folder.join("mods"));
+
+    // The world continues where it was left. YW_SEED picks (or starts) a world by seed.
+    let wanted: Option<u64> = std::env::var("YW_SEED").ok().and_then(|s| s.parse().ok());
+    let path = folder.join(wanted.map_or_else(|| "world.yw".to_string(), |s| format!("world-{s}.yw")));
+    let id_of = |name: &str| registry.blocks.iter().rposition(|b| b.name == name).map(|i| i as u8 + 1);
+    let saved = std::fs::read(&path).ok().and_then(|bytes| {
+        let data = save::decode(&bytes, id_of);
+        if data.is_none() {
+            // Never overwrite a save that could not be read.
+            let bad = path.with_extension("bad");
+            warn!("Save {} is damaged; keeping it as {}", path.display(), bad.display());
+            let _ = std::fs::rename(&path, bad);
+        }
+        data
+    });
+    let seed = saved.as_ref().map(|s| s.seed).or(wanted).unwrap_or_else(|| {
+        SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 % 1_000_000_000)
+    });
+    info!("World seed {seed}{}", if saved.is_some() { " (continuing a saved world)" } else { "" });
+    let clock = Clock::new(
+        saved.as_ref().map_or(START_TIME, |s| s.time),
+        registry.setting("day_length", 600.0),
+    );
     let generator = Generator::new(seed, &registry);
     let spawn = generator.spawn();
+    commands.insert_resource(Rules(Arc::new(registry.clone())));
 
     let atlas = images.add(render::atlas(&registry.blocks));
     commands.insert_resource(Atlas(atlas));
     // Shading is baked into vertex colors: cheap on phones.
     let layers = images.add(render::layers(&registry.blocks));
-    let range = Vec4::new(horizon::REACH * 0.45, horizon::REACH * 0.95, 64.0, 0.0);
+    let range = Vec4::new(horizon::REACH * 0.45, horizon::REACH * 0.95, 64.0, clock.daylight());
     let [solid, cutout, water, far] = [Kind::Opaque, Kind::Cutout, Kind::Water, Kind::Horizon]
         .map(|kind| materials.add(BlockMaterial { layers: layers.clone(), sky: SKY.to_linear(), range, kind }));
-    commands.insert_resource(Terrain::new(generator, registry.id("water"), [solid, cutout, water]));
+    let mut terrain = Terrain::new(generator, registry.id("water"), [solid, cutout, water]);
+    if let Some(saved) = &saved {
+        terrain.world.load_edits(saved.edits.clone());
+    }
+    commands.insert_resource(save::Slot::new(path, seed, terrain.world.edit_version()));
+    commands.insert_resource(terrain);
+    commands.insert_resource(clock);
     let color = |name: &str| {
         let id = registry.id(name) as usize;
         id.checked_sub(1).map_or(0x808080, |i| registry.blocks[i].top)
@@ -74,9 +103,12 @@ pub fn setup(
     commands.insert_resource(Horizon::new(far, ["grass", "stone", "sand", "water", "leaves"].map(color)));
     commands.insert_resource(Blocks(registry.blocks));
 
+    let start = saved.as_ref().and_then(|s| s.player);
     let player = Player {
-        feet: spawn.as_vec3() + Vec3::new(0.5, 0.0, 0.5),
-        pitch: -0.1,
+        feet: start.map_or(spawn.as_vec3() + Vec3::new(0.5, 0.0, 0.5), |p| p.feet),
+        yaw: start.map_or(0.0, |p| p.yaw),
+        pitch: start.map_or(-0.1, |p| p.pitch.clamp(-1.54, 1.54)),
+        flying: start.is_some_and(|p| p.flying),
         height: STAND_HEIGHT,
         since_jump_tap: 1.0,
         ..default()
@@ -203,6 +235,7 @@ pub fn edit_blocks(
     time: Res<Time>,
     intent: Res<Intent>,
     mut terrain: ResMut<Terrain>,
+    rules: Res<Rules>,
     player: Single<(&mut Player, &Transform)>,
     mut gizmos: Gizmos,
 ) {
@@ -227,12 +260,39 @@ pub fn edit_blocks(
         if id != 0 && World::overlaps_player(cell, player.feet, player.height) {
             continue;
         }
-        terrain.edit(cell, id);
+        // Mods can forbid the action, and can ask for blocks of their own to change.
+        let reply = match action {
+            Action::Break => rules.0.on_break(cell, terrain.world.get(cell)),
+            _ => rules.0.on_place(cell, id),
+        };
+        if !reply.cancel {
+            terrain.edit(cell, id);
+        }
+        for (cell, id) in reply.changes {
+            terrain.edit(cell, id);
+        }
         break;
     }
 }
 
+/// Gives mods their `on_tick` and applies the block changes they ask for.
+pub fn run_mods(time: Res<Time>, mut wait: Local<f32>, rules: Res<Rules>, mut terrain: ResMut<Terrain>) {
+    *wait += time.delta_secs();
+    if *wait < MOD_TICK {
+        return;
+    }
+    let ms = (*wait * 1000.0) as u32;
+    *wait = 0.0;
+    for (cell, id) in rules.0.on_tick(ms) {
+        terrain.edit(cell, id);
+    }
+}
+
 impl Player {
+    pub fn state(&self) -> save::PlayerState {
+        save::PlayerState { feet: self.feet, yaw: self.yaw, pitch: self.pitch, flying: self.flying }
+    }
+
     pub fn feet(&self) -> Vec3 {
         self.feet
     }

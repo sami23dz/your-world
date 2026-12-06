@@ -1,6 +1,8 @@
 //! Turns a seed into terrain, water, caves and trees, one chunk at a time.
 //! Everything is a pure function of the seed, so chunk order never matters.
 
+use std::sync::Arc;
+
 use bevy::math::{IVec2, IVec3, Vec3};
 
 use crate::mods::Registry;
@@ -40,6 +42,8 @@ pub struct Generator {
     forest: f32,
     trees: f32,
     caves: f32,
+    /// Mods that get to reshape each chunk after the built-in terrain.
+    mods: Arc<Registry>,
 }
 
 const STEP: i32 = 4;
@@ -94,6 +98,7 @@ impl Generator {
             forest: mods.setting("forest_amount", 0.5).clamp(0.0, 1.0),
             trees: mods.setting("tree_density", 1.0).clamp(0.0, 2.0),
             caves: mods.setting("cave_size", 1.0).clamp(0.0, 2.5),
+            mods: Arc::new(mods.clone()),
         }
     }
 
@@ -276,6 +281,7 @@ impl Generator {
             }
         }
         self.plant(pos, &mut chunk);
+        self.mods.generate(self.seed, pos, &mut chunk);
         chunk
     }
 

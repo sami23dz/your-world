@@ -3,7 +3,8 @@
 ;;   pattern: 0 speckle, 1 grass, 2 dirt, 3 stone, 4 wood, 5 leaves, 6 water, 7 snow
 ;; The generator finds its materials by these names:
 ;;   grass dirt stone wood leaves sand water snow
-;; setting(name_ptr, name_len, value) changes world generation.
+;; setting(name_ptr, name_len, value) changes world generation and the world clock
+;; (day_length is the seconds from one sunrise to the next).
 (module
   (import "game" "block" (func $block (param i32 i32 i32 i32 i32 i32) (result i32)))
   (import "game" "setting" (func $setting (param i32 i32 f32)))
@@ -22,6 +23,7 @@
   (data (i32.const 112) "forest_amount")
   (data (i32.const 128) "tree_density")
   (data (i32.const 144) "cave_size")
+  (data (i32.const 160) "day_length")
   (func $one (param $name i32) (param $len i32) (param $rgb i32) (param $pattern i32)
     (drop (call $block (local.get $name) (local.get $len)
       (local.get $rgb) (local.get $rgb) (local.get $rgb) (local.get $pattern))))
@@ -41,4 +43,5 @@
     (call $setting (i32.const 96) (i32.const 15) (f32.const 150))
     (call $setting (i32.const 112) (i32.const 13) (f32.const 0.5))
     (call $setting (i32.const 128) (i32.const 12) (f32.const 1.0))
-    (call $setting (i32.const 144) (i32.const 9) (f32.const 1.0))))
+    (call $setting (i32.const 144) (i32.const 9) (f32.const 1.0))
+    (call $setting (i32.const 160) (i32.const 10) (f32.const 600))))

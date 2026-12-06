@@ -17,6 +17,7 @@ use crate::horizon::Horizon;
 use crate::material::BlockMaterial;
 use crate::player::Player;
 use crate::render::{Area, ChunkMeshes, DEEP, chunk_mesh};
+use crate::water::Water;
 use crate::world::{CHUNK, Chunk, World, chunk_of};
 
 /// View distance in chunks, adjusted automatically within these limits.
@@ -24,7 +25,11 @@ pub const MIN_VIEW: i32 = 3;
 pub const MAX_VIEW: i32 = 8;
 const START_VIEW: i32 = 5;
 const MAX_TASKS: usize = 6;
-
+/// Water moves this often, works on this many cells each time, and its changes
+/// are redrawn a few chunks per frame so a big flood never stalls a phone.
+const WATER_TICK: f32 = 0.2;
+const WATER_CELLS: usize = 48;
+const FLOW_REMESH: usize = 3;
 
 #[derive(Resource)]
 pub struct Terrain {
@@ -38,6 +43,9 @@ pub struct Terrain {
     shown: HashMap<IVec2, [Entity; 4]>,
     /// Edited chunks that must be redrawn this frame.
     dirty: Vec<IVec2>,
+    /// Chunks changed by flowing water, redrawn a few at a time.
+    dirty_flow: Vec<IVec2>,
+    pub water: Water,
 }
 
 impl Terrain {
@@ -51,17 +59,44 @@ impl Terrain {
             meshing: HashMap::new(),
             shown: HashMap::new(),
             dirty: Vec::new(),
+            dirty_flow: Vec::new(),
+            water: Water::default(),
+        }
+    }
+
+    /// Chunks whose faces or corner shadows a change at `cell` can reach.
+    fn touched(cell: IVec3, list: &mut Vec<IVec2>) {
+        for offset in [-1, 0, 1].into_iter().flat_map(|x| [-1, 0, 1].map(|z| IVec3::new(x, 0, z))) {
+            let pos = chunk_of(cell + offset);
+            if !list.contains(&pos) {
+                list.push(pos);
+            }
         }
     }
 
     pub fn edit(&mut self, cell: IVec3, id: u8) {
         self.world.set(cell, id);
-        // Faces and corner shadows can reach into the neighbouring chunks.
-        for offset in [-1, 0, 1].into_iter().flat_map(|x| [-1, 0, 1].map(|z| IVec3::new(x, 0, z))) {
-            let pos = chunk_of(cell + offset);
-            if !self.dirty.contains(&pos) {
-                self.dirty.push(pos);
-            }
+        self.water.edited(cell);
+        Self::touched(cell, &mut self.dirty);
+    }
+
+    /// Flowing water moves on. Returns how many cells changed.
+    pub fn flow(&mut self) -> usize {
+        let changed = self.water.step(&mut self.world, WATER_CELLS);
+        for &cell in &changed {
+            Self::touched(cell, &mut self.dirty_flow);
+        }
+        changed.len()
+    }
+
+    /// Redraws one chunk from its current blocks, if it is on screen.
+    fn remesh(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, blocks: &[crate::mods::BlockType], pos: IVec2) {
+        if (self.shown.contains_key(&pos) || self.meshing.contains_key(&pos))
+            && let Some(area) = self.area(pos)
+        {
+            self.meshing.remove(&pos);
+            let mesh = chunk_mesh(&area, blocks);
+            self.show(commands, meshes, pos, mesh);
         }
     }
 
@@ -114,6 +149,7 @@ pub fn stream_chunks(
     terrain.generating.retain(|&p, _| within(p, view + 2));
     terrain.meshing.retain(|&p, _| within(p, view));
     terrain.world.retain(|p| within(p, view + 2));
+    terrain.water.retain(|p| within(p, view + 2));
 
     // Collect finished work.
     let mut ready = Vec::new();
@@ -126,6 +162,10 @@ pub fn stream_chunks(
     });
     for (pos, chunk) in ready {
         terrain.world.insert(pos, chunk);
+        // Where the player dug out a dam or drained a lake, water may need to move.
+        for cell in terrain.world.edit_cells(pos) {
+            terrain.water.wake(cell);
+        }
     }
     let mut built = Vec::new();
     terrain.meshing.retain(|&pos, task| match block_on(future::poll_once(task)) {
@@ -141,13 +181,12 @@ pub fn stream_chunks(
 
     // Edits are redrawn right away so tapping feels instant.
     for pos in std::mem::take(&mut terrain.dirty) {
-        if (terrain.shown.contains_key(&pos) || terrain.meshing.contains_key(&pos))
-            && let Some(area) = terrain.area(pos)
-        {
-            terrain.meshing.remove(&pos);
-            let mesh = chunk_mesh(&area, &blocks.0);
-            terrain.show(&mut commands, &mut meshes, pos, mesh);
-        }
+        terrain.remesh(&mut commands, &mut meshes, &blocks.0, pos);
+    }
+    // Water changes can touch many chunks: redraw only a few per frame.
+    let later = terrain.dirty_flow.len().min(FLOW_REMESH);
+    for pos in terrain.dirty_flow.drain(..later).collect::<Vec<_>>() {
+        terrain.remesh(&mut commands, &mut meshes, &blocks.0, pos);
     }
 
     // Start new work, nearest first.
@@ -172,6 +211,15 @@ pub fn stream_chunks(
             let blocks = blocks.0.clone();
             terrain.meshing.insert(pos, pool.spawn(async move { chunk_mesh(&area, &blocks) }));
         }
+    }
+}
+
+/// Lets flowing water move on a few times a second.
+pub fn flow_water(time: Res<Time>, mut wait: Local<f32>, mut terrain: ResMut<Terrain>) {
+    *wait += time.delta_secs();
+    if *wait >= WATER_TICK {
+        *wait = 0.0;
+        terrain.flow();
     }
 }
 

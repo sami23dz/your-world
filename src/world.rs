@@ -55,6 +55,8 @@ pub struct World {
     edits: HashMap<IVec2, BTreeMap<(i32, i32, i32), u8>>,
     /// Block id of water, which can be swum through.
     pub water: u8,
+    /// Counts player edits, so the game knows when there is something to save.
+    edit_version: u64,
 }
 
 impl World {
@@ -69,6 +71,43 @@ impl World {
             }
         }
         self.chunks.insert(pos, Arc::new(chunk));
+    }
+
+    /// Everything the player changed, by chunk and local position.
+    pub fn edits(&self) -> &HashMap<IVec2, BTreeMap<(i32, i32, i32), u8>> {
+        &self.edits
+    }
+
+    pub fn edit_version(&self) -> u64 {
+        self.edit_version
+    }
+
+    /// Restores saved edits. They are applied as each chunk loads.
+    pub fn load_edits(&mut self, edits: HashMap<IVec2, BTreeMap<(i32, i32, i32), u8>>) {
+        self.edits = edits;
+    }
+
+    /// World positions of the edits in one chunk.
+    pub fn edit_cells(&self, pos: IVec2) -> Vec<IVec3> {
+        self.edits.get(&pos).map_or_else(Vec::new, |edits| {
+            edits.keys().map(|&(x, y, z)| IVec3::new(pos.x * CHUNK + x, y, pos.y * CHUNK + z)).collect()
+        })
+    }
+
+    /// Changes a block without recording it as a player edit: used by flowing water,
+    /// which is worked out again when the chunk is next loaded.
+    pub fn set_transient(&mut self, p: IVec3, id: u8) -> bool {
+        if !(0..HEIGHT).contains(&p.y) {
+            return false;
+        }
+        let local = (p.x.rem_euclid(CHUNK), p.y, p.z.rem_euclid(CHUNK));
+        match self.chunks.get_mut(&chunk_of(p)) {
+            Some(chunk) if chunk.get(local.0, local.1, local.2) != id => {
+                Arc::make_mut(chunk).set(local.0, local.1, local.2, id);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn unload(&mut self, pos: IVec2) {
@@ -102,6 +141,7 @@ impl World {
         if let Some(chunk) = self.chunks.get_mut(&pos) {
             Arc::make_mut(chunk).set(local.0, local.1, local.2, id);
             self.edits.entry(pos).or_default().insert(local, id);
+            self.edit_version += 1;
         }
     }
 
