@@ -11,6 +11,7 @@ mod controls;
 mod horizon;
 mod lighting;
 mod material;
+mod menu;
 mod player;
 mod render;
 mod sky;
@@ -49,24 +50,27 @@ pub fn main() {
         .init_resource::<controls::Intent>()
         .init_resource::<controls::Fingers>()
         .add_systems(Startup, (player::setup, sky::spawn, lighting::spawn).chain())
+        .add_observer(menu::activate)
+        .add_systems(Update, (menu::show, menu::highlight).chain())
         .add_systems(
             Update,
             (
-                controls::build_hud,
-                controls::read_input,
+                controls::build_hud.run_if(menu::playing),
+                controls::read_input.run_if(menu::playing),
                 clock::tick_clock,
-                player::move_player,
+                menu::drift.run_if(menu::in_menu),
+                player::move_player.run_if(menu::playing),
                 sky::update,
                 lighting::update,
-                player::edit_blocks,
-                player::run_mods,
+                player::edit_blocks.run_if(menu::playing),
+                player::run_mods.run_if(menu::playing),
                 stream::flow_water,
                 stream::stream_chunks,
                 stream::hide_caves,
                 stream::auto_quality,
-                player::show_status,
-                controls::update_hud,
-                save::autosave,
+                player::show_status.run_if(menu::playing),
+                controls::update_hud.run_if(menu::playing),
+                save::autosave.run_if(menu::playing),
             )
                 .chain(),
         )
