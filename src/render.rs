@@ -58,18 +58,10 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 
     };
     let mut alpha = 255;
     let (color, shade) = match block.pattern {
-        // Grass: a lively lawn; the sides are soil with a ragged overhang.
+        // Grass: a lively lawn on every face (top, sides and bottom).
         1 => {
             let lawn = tone([0.82, 0.91, 0.98, 1.04, 1.13], x, y, seed + 3, (1, 2), 0.4);
-            let fringe = 2 + (noise(x, 0, 41) * 3.2) as u32;
-            if face == 0 {
-                (base, lawn)
-            } else if face == 1 && y < fringe {
-                (hex(block.top), lawn)
-            } else {
-                let (color, shade) = soil(block.bottom);
-                (color, if face == 1 && y == fringe { shade * 0.72 } else { shade })
-            }
+            (base, lawn)
         }
         // Dirt: grainy soil with a few pale pebbles.
         2 => {

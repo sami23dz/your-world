@@ -26,7 +26,7 @@
       (local.get $rgb) (local.get $rgb) (local.get $rgb) (local.get $pattern))))
   (func (export "init")
     (drop (call $block (i32.const 0) (i32.const 5)
-      (i32.const 0x6ab84c) (i32.const 0x8c613f) (i32.const 0x8c613f) (i32.const 1)))
+      (i32.const 0x6ab84c) (i32.const 0x6ab84c) (i32.const 0x6ab84c) (i32.const 1)))
     (call $one (i32.const 8) (i32.const 4) (i32.const 0x8c613f) (i32.const 2))
     (call $one (i32.const 16) (i32.const 5) (i32.const 0x909193) (i32.const 3))
     (drop (call $block (i32.const 24) (i32.const 4)
