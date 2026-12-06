@@ -1,8 +1,8 @@
 ;; The base game is a mod: it registers the blocks and shapes the world.
 ;; block(name_ptr, name_len, top_rgb, side_rgb, bottom_rgb, pattern) -> id
-;;   pattern: 0 speckle, 1 grass, 2 dirt, 3 stone, 4 wood, 5 leaves, 6 water
+;;   pattern: 0 speckle, 1 grass, 2 dirt, 3 stone, 4 wood, 5 leaves, 6 water, 7 snow
 ;; The generator finds its materials by these names:
-;;   grass dirt stone wood leaves sand water
+;;   grass dirt stone wood leaves sand water snow
 ;; setting(name_ptr, name_len, value) changes world generation.
 (module
   (import "game" "block" (func $block (param i32 i32 i32 i32 i32 i32) (result i32)))
@@ -15,6 +15,7 @@
   (data (i32.const 32)  "leaves")
   (data (i32.const 40)  "sand")
   (data (i32.const 48)  "water")
+  (data (i32.const 56)  "snow")
   (data (i32.const 64)  "sea_level")
   (data (i32.const 80)  "hill_height")
   (data (i32.const 96)  "mountain_height")
@@ -34,6 +35,7 @@
     (call $one (i32.const 32) (i32.const 6) (i32.const 0x3f9b4b) (i32.const 5))
     (call $one (i32.const 40) (i32.const 4) (i32.const 0xe6d193) (i32.const 0))
     (call $one (i32.const 48) (i32.const 5) (i32.const 0x2f7fd0) (i32.const 6))
+    (call $one (i32.const 56) (i32.const 4) (i32.const 0xf2f6fa) (i32.const 7))
     (call $setting (i32.const 64) (i32.const 9) (f32.const 64))
     (call $setting (i32.const 80) (i32.const 11) (f32.const 22))
     (call $setting (i32.const 96) (i32.const 15) (f32.const 150))

@@ -88,7 +88,7 @@ mod tests {
     fn base_mod_registers_blocks_and_settings() {
         let r = base_mod().unwrap();
         let names: Vec<_> = r.blocks.iter().map(|b| b.name.as_str()).collect();
-        assert_eq!(names, ["grass", "dirt", "stone", "wood", "leaves", "sand", "water"]);
+        assert_eq!(names, ["grass", "dirt", "stone", "wood", "leaves", "sand", "water", "snow"]);
         assert_eq!(r.setting("sea_level", 0.0), 64.0);
         assert_eq!(r.setting("cave_size", 0.0), 1.0);
         assert_eq!(r.id("water"), 7);

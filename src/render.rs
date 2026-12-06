@@ -115,6 +115,8 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 
             alpha = 175;
             (base, tone([0.93, 0.98, 1.0, 1.0, 1.08], x, y, seed, (4, 1), 0.8))
         }
+        // Snow: soft white drifts with faint blue shadows.
+        7 => (base, tone([0.9, 0.95, 1.0, 1.0, 1.04], x, y, seed + 7, (3, 2), 0.5)),
         // Sand and anything else: fine even grain.
         _ => (base, tone([0.91, 0.97, 1.0, 1.03, 1.07], x, y, seed, (2, 1), 0.2)),
     };

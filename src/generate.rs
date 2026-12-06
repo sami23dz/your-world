@@ -19,6 +19,8 @@ pub enum Biome {
 pub struct Column {
     pub height: i32,
     pub biome: Biome,
+    /// Top of the water above the ground here (a sea, a lake or a mountain pond).
+    pub water: i32,
 }
 
 #[derive(Clone)]
@@ -31,6 +33,7 @@ pub struct Generator {
     leaves: u8,
     sand: u8,
     water: u8,
+    snow: u8,
     pub sea: i32,
     hills: f32,
     mountains: f32,
@@ -84,6 +87,7 @@ impl Generator {
             leaves: mods.id("leaves"),
             sand: mods.id("sand"),
             water: mods.id("water"),
+            snow: mods.id("snow"),
             sea: mods.setting("sea_level", 64.0).clamp(20.0, 120.0) as i32,
             hills: mods.setting("hill_height", 22.0).clamp(0.0, 80.0),
             mountains: mods.setting("mountain_height", 150.0).clamp(0.0, 180.0),
@@ -113,16 +117,35 @@ impl Generator {
         let lake = smooth(0.34, 0.55, fbm(self.salt(6), wx / 110.0, wz / 110.0, 3));
         h -= lake * (1.0 - hilly) * 13.0;
 
-        // Mountains: sharp ridges, with steps that make cliffs.
+        // Mountains: ridges, terraced ledges on gentle ones, sheer walls on sharp
+        // ones, and flat plateaus that can hold ponds (and later villages).
         let range = smooth(0.12, 0.5, fbm(self.salt(7), wx / 520.0, wz / 520.0, 3));
+        let mut water = self.sea - 1;
         if range > 0.0 {
             let ridge = 1.0 - fbm(self.salt(8), wx / 170.0, wz / 170.0, 4).abs() * 1.8;
-            let mut rise = range * range * (0.25 + ridge.max(0.0).powi(2)) * self.mountains * 0.85;
+            let sharp = ridge.max(0.0);
+            let mut rise = range * range * (0.25 + sharp.powi(2)) * self.mountains * 0.85;
             let step = 17.0;
             let terraced = (rise / step).floor() * step + smooth(0.55, 0.92, (rise / step).fract()) * step;
-            let cliffs = smooth(-0.05, 0.3, noise2(self.salt(9), wx / 130.0, wz / 130.0));
-            rise += (terraced - rise) * cliffs;
-            h += rise + fbm(self.salt(10), fx / 23.0, fz / 23.0, 3) * 5.0 * range;
+            let ledges = smooth(-0.05, 0.3, noise2(self.salt(9), wx / 130.0, wz / 130.0));
+            rise += (terraced - rise) * ledges;
+            let tall = step * 2.0;
+            let walled = (rise / tall).floor() * tall + smooth(0.8, 0.86, (rise / tall).fract()) * tall;
+            let sheer = smooth(0.1, 0.45, noise2(self.salt(16), wx / 160.0, wz / 160.0)) * smooth(0.35, 0.8, sharp);
+            rise += (walled - rise) * sheer;
+            // Plateaus: the summit is sliced flat at one of a few heights.
+            let cap = step * (3.0 + ((noise2(self.salt(17), wx / 700.0, wz / 700.0) + 1.0) * 1.5).floor());
+            let plateau = smooth(0.1, 0.35, noise2(self.salt(14), wx / 240.0, wz / 240.0));
+            let flat = plateau * smooth(cap - 6.0, cap, rise);
+            rise += (rise.min(cap) - rise) * plateau;
+            h += rise + fbm(self.salt(10), fx / 23.0, fz / 23.0, 3) * 5.0 * range * (1.0 - flat * 0.85);
+            if flat > 0.9 {
+                let pond = smooth(0.35, 0.5, noise2(self.salt(15), wx / 38.0, wz / 38.0));
+                if pond > 0.0 {
+                    water = h.round() as i32 - 2;
+                    h -= pond * 5.0;
+                }
+            }
         }
 
         // Sink into the sea away from the continents.
@@ -141,7 +164,7 @@ impl Generator {
             let wooded = fbm(self.salt(12), wx / 260.0, wz / 260.0, 3) + jag;
             if wooded > 0.35 - self.forest * 0.7 { Biome::Forest } else { Biome::Plains }
         };
-        Column { height, biome }
+        Column { height, biome, water: if height < self.sea { self.sea - 1 } else { water } }
     }
 
     /// Cave noise at one point: two tunnel fields and the cavern field.
@@ -168,7 +191,11 @@ impl Generator {
             return false;
         }
         let [a, b, c] = noise();
-        a * a + b * b < 0.009 * self.caves || (y < self.sea - 14 && c > 0.55 / self.caves.sqrt())
+        // Mountains are riddled with extra tunnels and have big rooms inside.
+        let mountain = column.height > self.sea + 30;
+        let tunnels = 0.009 * self.caves * if mountain { 2.2 } else { 1.0 };
+        let room = mountain && y > self.sea + 6 && y < column.height - 10 && c > 0.45 / self.caves.sqrt();
+        a * a + b * b < tunnels || room || (y < self.sea - 14 && c > 0.55 / self.caves.sqrt())
     }
 
     /// Cave noise on a coarse grid, blended in between: about 30x less work.
@@ -216,10 +243,15 @@ impl Generator {
                     .map(|(dx, dz)| (h - at(lx + dx, lz + dz).height).abs())
                     .max()
                     .unwrap_or(0);
-                let rock_line = self.sea + 58 + (noise2(self.salt(13), x as f32 / 9.0, z as f32 / 9.0) * 7.0) as i32;
-                let bare = column.biome == Biome::Mountains && (steep >= 4 || h > rock_line);
+                let mountain = column.biome == Biome::Mountains;
+                let patch = noise2(self.salt(13), x as f32 / 9.0, z as f32 / 9.0);
+                // Sharp rock stays bare, flatter ledges grow grass, and the
+                // highest gentle ground wears snow.
+                let bare = mountain && (steep >= 6 || (steep >= 3 && patch > 0.0));
+                let snow_line = self.sea + 86 + (patch * 6.0) as i32;
+                let snowy = mountain && h > snow_line && steep <= 7;
                 let beach = h <= self.sea + 1;
-                for y in 0..=h.max(self.sea - 1) {
+                for y in 0..=h.max(column.water) {
                     let id = if y > h {
                         self.water
                     } else if self.hollow(x, y, z, column, || {
@@ -228,6 +260,8 @@ impl Generator {
                         blend(t, |d| grid[(((low.y + d.y) * side + low.z + d.z) * side + low.x + d.x) as usize])
                     }) {
                         0
+                    } else if snowy && y >= h - 1 {
+                        self.snow
                     } else if bare || y < h - 3 {
                         self.stone
                     } else if beach {
@@ -464,6 +498,37 @@ mod tests {
         assert_eq!(seen.len(), 4, "{seen:?}");
         assert!(highest > 150, "{highest}");
         assert!(cliff >= 8, "{cliff}");
+    }
+
+    #[test]
+    fn mountains_have_grass_snow_ponds_and_caves() {
+        let g = generator(7);
+        let (mut grass, mut snow, mut stone, mut pond, mut hollow) = (0, 0, 0, 0, 0);
+        for cx in (-250..250).step_by(5) {
+            for cz in (-250..250).step_by(5) {
+                let pos = IVec2::new(cx, cz);
+                if g.column(cx * CHUNK + 8, cz * CHUNK + 8).biome != Biome::Mountains {
+                    continue;
+                }
+                let chunk = g.chunk(pos);
+                for x in 0..CHUNK {
+                    for z in 0..CHUNK {
+                        let c = g.column(pos.x * CHUNK + x, pos.y * CHUNK + z);
+                        if c.biome != Biome::Mountains {
+                            continue;
+                        }
+                        let id = chunk.get(x, c.height, z);
+                        grass += (id == g.grass) as i32;
+                        snow += (id == g.snow) as i32;
+                        stone += (id == g.stone) as i32;
+                        pond += (c.water > g.sea && c.water > c.height) as i32;
+                        hollow += ((g.sea + 6..c.height - 10).filter(|&y| chunk.get(x, y, z) == 0).count() > 0) as i32;
+                    }
+                }
+            }
+        }
+        eprintln!("grass {grass} snow {snow} stone {stone} pond {pond} hollow {hollow}");
+        assert!(grass > 0 && snow > 0 && stone > 0 && pond > 0 && hollow > 0);
     }
 
     #[test]
