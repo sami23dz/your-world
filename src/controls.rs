@@ -2,8 +2,11 @@
 
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
 
-const STICK_RADIUS: f32 = 62.0;
+use crate::settings::{HudLayout, PIECE_NAMES, Settings};
+
 const LOOK_SPEED: f32 = 0.006;
+/// Radius of the stick's knob at normal size.
+const KNOB_RADIUS: f32 = 26.0;
 
 #[derive(Clone, Copy, PartialEq, Debug, Component)]
 pub enum Action {
@@ -45,20 +48,14 @@ pub struct Slot(usize);
 /// What each hotbar slot places. Empty until there is an inventory to fill it.
 pub const HOTBAR: [Option<u8>; 9] = [None; 9];
 
-fn stick_center(screen: Vec2) -> Vec2 {
-    Vec2::new(125.0, screen.y - 112.0)
+/// The layout piece of an action button (piece 0 is the stick).
+fn piece_of(action: Action) -> usize {
+    action as usize + 1
 }
 
-/// Center and radius of each action button, bottom right.
-fn button(action: Action, screen: Vec2) -> (Vec2, f32) {
-    let (right, bottom, radius) = match action {
-        Action::Jump => (78.0, 92.0, 36.0),
-        Action::Crouch => (164.0, 56.0, 30.0),
-        Action::Break => (166.0, 146.0, 34.0),
-        Action::Place => (80.0, 184.0, 34.0),
-    };
-    (screen - Vec2::new(right, bottom), radius)
-}
+/// Which control piece the editor has selected.
+#[derive(Resource, Default, PartialEq, Clone, Copy)]
+pub struct Editing(pub Option<usize>);
 
 const ACTIONS: [Action; 4] = [Action::Break, Action::Place, Action::Jump, Action::Crouch];
 const SLOT: f32 = 44.0;
@@ -70,21 +67,20 @@ fn slot_at(point: Vec2, screen: Vec2, count: usize) -> Option<usize> {
     (inside && index < count).then_some(index)
 }
 
-fn role_for(point: Vec2, screen: Vec2, slots: usize) -> Option<Role> {
+fn role_for(point: Vec2, screen: Vec2, slots: usize, layout: &HudLayout) -> Option<Role> {
     if slot_at(point, screen, slots).is_some() {
         return Some(Role::Slot);
     }
-    for action in ACTIONS {
-        let (center, radius) = button(action, screen);
-        if point.distance(center) <= radius + 6.0 {
-            return Some(Role::Button(action));
-        }
+    match layout.hit(point, screen) {
+        Some(0) => return Some(Role::Stick),
+        Some(piece) => return Some(Role::Button(ACTIONS[piece - 1])),
+        None => {}
     }
-    if point.x < screen.x * 0.4 {
-        (point.distance(stick_center(screen)) < STICK_RADIUS * 2.2).then_some(Role::Stick)
-    } else {
-        Some(Role::Look)
+    // The stick can be grabbed a little outside its ring.
+    if point.distance(layout.center(0, screen)) < layout.radius(0) * 2.2 {
+        return Some(Role::Stick);
     }
+    Some(Role::Look)
 }
 
 pub fn read_input(
@@ -95,8 +91,12 @@ pub fn read_input(
     window: Single<&Window>,
     mut fingers: ResMut<Fingers>,
     mut intent: ResMut<Intent>,
+    settings: Res<Settings>,
 ) {
     let screen = Vec2::new(window.width(), window.height());
+    let layout = &settings.layout;
+    // Look speed from the settings; inverting flips only the vertical direction.
+    let look = Vec2::new(1.0, if settings.invert_y { -1.0 } else { 1.0 }) * LOOK_SPEED * settings.sensitivity;
     let slots = HOTBAR.len();
     let was_held = intent.held;
     intent.movement = Vec2::ZERO;
@@ -106,7 +106,7 @@ pub fn read_input(
 
     for touch in touches.iter_just_pressed() {
         fingers.0.retain(|(id, _)| *id != touch.id());
-        if let Some(role) = role_for(touch.position(), screen, slots) {
+        if let Some(role) = role_for(touch.position(), screen, slots, layout) {
             // Only one finger drives the stick.
             if matches!(role, Role::Stick) && fingers.0.iter().any(|(_, r)| matches!(r, Role::Stick)) {
                 continue;
@@ -124,14 +124,14 @@ pub fn read_input(
         let Some(touch) = touches.get_pressed(id) else { continue };
         match role {
             Role::Stick => {
-                let offset = (touch.position() - stick_center(screen)) / STICK_RADIUS;
+                let offset = (touch.position() - layout.center(0, screen)) / layout.radius(0);
                 intent.movement = Vec2::new(offset.x, -offset.y).clamp_length_max(1.0);
             }
-            Role::Look => intent.look += touch.delta() * LOOK_SPEED,
+            Role::Look => intent.look += touch.delta() * look,
             // Dragging that starts on a button also turns the camera.
             Role::Button(action) => {
                 intent.held[action as usize] = true;
-                intent.look += touch.delta() * LOOK_SPEED;
+                intent.look += touch.delta() * look;
             }
             Role::Slot => {}
         }
@@ -144,7 +144,7 @@ pub fn read_input(
         intent.movement = keyboard.normalize();
     }
     if mouse.pressed(MouseButton::Right) {
-        intent.look += motion.delta * LOOK_SPEED * 0.5;
+        intent.look += motion.delta * look * 0.5;
     }
     for (action, key) in ACTIONS.into_iter().zip([KeyCode::KeyQ, KeyCode::KeyE, KeyCode::Space, KeyCode::ShiftLeft]) {
         intent.held[action as usize] |= keys.pressed(key);
@@ -198,39 +198,38 @@ pub(crate) const GOLD: Color = Color::srgb(1.0, 0.8, 0.3);
 #[derive(Component)]
 pub struct Hud;
 
-/// Rebuilt whenever the screen size changes.
+/// Rebuilt whenever the screen size, the layout or the selected piece changes.
 pub fn build_hud(
     mut commands: Commands,
     window: Single<&Window>,
     old: Query<Entity, With<Hud>>,
     atlas: Res<crate::player::Atlas>,
-    mut last: Local<Vec2>,
+    settings: Res<Settings>,
+    editing: Res<Editing>,
+    mut last: Local<Option<(Vec2, HudLayout, Editing)>>,
 ) {
     let screen = Vec2::new(window.width(), window.height());
-    if screen == *last {
+    let layout = &settings.layout;
+    let key = (screen, layout.clone(), *editing);
+    if last.as_ref() == Some(&key) {
         return;
     }
-    *last = screen;
+    *last = Some(key);
     for entity in &old {
         commands.entity(entity).despawn();
     }
     let root = commands
         .spawn((Hud, Node { width: percent(100), height: percent(100), ..default() }))
         .id();
+    let edge = |piece: usize| if editing.0 == Some(piece) { GOLD } else { PARCHMENT };
     commands.entity(root).with_children(|hud| {
-        hud.spawn((StickBase, circle(stick_center(screen), STICK_RADIUS, INK, PARCHMENT)));
-        hud.spawn((Knob, circle(stick_center(screen), 26.0, PARCHMENT, GOLD)));
+        hud.spawn((StickBase, circle(layout.center(0, screen), layout.radius(0), INK, edge(0))));
+        hud.spawn((Knob, circle(layout.center(0, screen), KNOB_RADIUS * layout.items[0].scale, PARCHMENT, GOLD)));
         for action in ACTIONS {
-            let (center, radius) = button(action, screen);
-            let label = match action {
-                Action::Break => "Break",
-                Action::Place => "Place",
-                Action::Jump => "Jump",
-                Action::Crouch => "Crouch",
-            };
-            hud.spawn((action, circle(center, radius, INK, PARCHMENT))).with_child((
-                Text::new(label),
-                TextFont { font_size: FontSize::Px(14.0), ..default() },
+            let piece = piece_of(action);
+            hud.spawn((action, circle(layout.center(piece, screen), layout.radius(piece), INK, edge(piece)))).with_child((
+                Text::new(PIECE_NAMES[piece]),
+                TextFont { font_size: FontSize::Px(14.0 * layout.items[piece].scale.max(0.8)), ..default() },
                 TextColor(PARCHMENT),
             ));
         }
@@ -266,16 +265,19 @@ pub fn build_hud(
 
 pub fn update_hud(
     intent: Res<Intent>,
+    settings: Res<Settings>,
     window: Single<&Window>,
     mut knob: Query<&mut Node, With<Knob>>,
     mut buttons: Query<(&Action, &mut BackgroundColor)>,
     mut slots: Query<(&Slot, &mut BorderColor)>,
 ) {
-    let center = stick_center(Vec2::new(window.width(), window.height()));
-    let at = center + Vec2::new(intent.movement.x, -intent.movement.y) * STICK_RADIUS;
+    let layout = &settings.layout;
+    let center = layout.center(0, Vec2::new(window.width(), window.height()));
+    let at = center + Vec2::new(intent.movement.x, -intent.movement.y) * layout.radius(0);
+    let knob_radius = KNOB_RADIUS * layout.items[0].scale;
     for mut node in &mut knob {
-        node.left = px(at.x - 26.0);
-        node.top = px(at.y - 26.0);
+        node.left = px(at.x - knob_radius);
+        node.top = px(at.y - knob_radius);
     }
     for (action, mut color) in &mut buttons {
         color.0 = if intent.held[*action as usize] { GOLD.with_alpha(0.7) } else { INK };
@@ -292,16 +294,30 @@ mod tests {
     #[test]
     fn controls_do_not_overlap_on_a_phone() {
         let screen = Vec2::new(873.0, 393.0);
+        let layout = HudLayout::default();
         for a in ACTIONS {
-            let (ca, ra) = button(a, screen);
-            assert!(matches!(role_for(ca, screen, 5), Some(Role::Button(found)) if found == a));
+            let (ca, ra) = (layout.center(piece_of(a), screen), layout.radius(piece_of(a)));
+            assert!(matches!(role_for(ca, screen, 5, &layout), Some(Role::Button(found)) if found == a));
             for b in ACTIONS.into_iter().filter(|b| *b != a) {
-                let (cb, rb) = button(b, screen);
+                let (cb, rb) = (layout.center(piece_of(b), screen), layout.radius(piece_of(b)));
                 assert!(ca.distance(cb) > ra + rb, "{a:?} overlaps {b:?}");
             }
             assert!(slot_at(ca, screen, 7).is_none());
         }
-        assert!(matches!(role_for(stick_center(screen), screen, 5), Some(Role::Stick)));
-        assert!(matches!(role_for(Vec2::new(500.0, 150.0), screen, 5), Some(Role::Look)));
+        assert!(matches!(role_for(layout.center(0, screen), screen, 5, &layout), Some(Role::Stick)));
+        assert!(matches!(role_for(Vec2::new(500.0, 150.0), screen, 5, &layout), Some(Role::Look)));
+    }
+
+    #[test]
+    fn moved_controls_take_their_touches_with_them() {
+        let screen = Vec2::new(873.0, 393.0);
+        let mut layout = HudLayout::default();
+        // Swap sides: stick on the right, jump on the left.
+        layout.move_to(0, Vec2::new(760.0, 280.0), screen);
+        layout.move_to(piece_of(Action::Jump), Vec2::new(100.0, 280.0), screen);
+        assert!(matches!(role_for(Vec2::new(760.0, 280.0), screen, 5, &layout), Some(Role::Stick)));
+        assert!(matches!(role_for(Vec2::new(100.0, 280.0), screen, 5, &layout), Some(Role::Button(Action::Jump))));
+        // Where the stick used to be is now just looking around.
+        assert!(matches!(role_for(Vec2::new(200.0, 281.0), screen, 5, &layout), Some(Role::Look)));
     }
 }

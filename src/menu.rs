@@ -1,5 +1,6 @@
 //! The main menu: three buttons over a slow flight around the world, which keeps
-//! running (clouds, sun, wind in the leaves) behind it.
+//! running (clouds, sun, wind in the leaves) behind it. The settings screens and the
+//! control editor use the same panel style and the same flight.
 
 use bevy::{
     picking::hover::Hovered,
@@ -9,29 +10,56 @@ use bevy::{
 };
 
 use crate::clock::Clock;
-use crate::controls::Intent;
+use crate::controls::{Editing, Intent};
 use crate::player::{Player, Status};
 use crate::save::PlayerState;
+use crate::settings::{Settings, Tab};
+use crate::settings_ui;
 use crate::stream::Terrain;
 use crate::world::HEIGHT;
 
 /// The time of day the menu starts at: a bright morning, whatever time the world was left at.
 pub const MENU_TIME: f32 = 0.36;
 const RADIUS: f32 = 34.0;
-const PANEL: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
-const BUTTON: Color = Color::srgba(0.0, 0.0, 0.0, 0.35);
-const EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.35);
-const TEXT: Color = Color::srgb(0.96, 0.96, 0.96);
-const GLOW: Color = Color::srgba(1.0, 1.0, 1.0, 0.9);
 /// Radians per second: one lap takes about three minutes.
 const SPEED: f32 = 0.035;
 /// How far above the highest ground ahead the camera stays.
 const CLEARANCE: f32 = 10.0;
 
+/// How the menus look. Everything about their appearance is here and nothing about what
+/// they do, so a theme can restyle the menus without being able to change a setting.
+#[derive(Resource, Clone, Debug)]
+pub struct Theme {
+    pub panel: Color,
+    pub button: Color,
+    pub edge: Color,
+    pub text: Color,
+    pub glow: Color,
+    /// Button fill while lit; kept dark so the text stays readable.
+    pub lit_fill: Color,
+    pub glow_halo: Color,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Theme {
+            panel: Color::srgba(0.0, 0.0, 0.0, 0.55),
+            button: Color::srgba(0.0, 0.0, 0.0, 0.35),
+            edge: Color::srgba(1.0, 1.0, 1.0, 0.35),
+            text: Color::srgb(0.96, 0.96, 0.96),
+            glow: Color::srgba(1.0, 1.0, 1.0, 0.9),
+            lit_fill: Color::srgba(0.0, 0.0, 0.0, 0.85),
+            glow_halo: Color::srgba(1.0, 1.0, 1.0, 0.6),
+        }
+    }
+}
+
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Menu,
     Settings,
+    /// Moving and resizing the touch controls, over the live flyover.
+    EditHud,
     Playing,
 }
 
@@ -41,6 +69,11 @@ pub fn playing(screen: Res<Screen>) -> bool {
 
 pub fn in_menu(screen: Res<Screen>) -> bool {
     *screen != Screen::Playing
+}
+
+/// The on-screen controls are shown while playing and while being edited.
+pub fn hud_visible(screen: Res<Screen>) -> bool {
+    matches!(*screen, Screen::Playing | Screen::EditHud)
 }
 
 /// Where Play drops the player, and the time of day the world was left at.
@@ -61,110 +94,145 @@ pub enum Choice {
     Back,
 }
 
-fn spawn_panel(commands: &mut Commands, title: &str, choices: &[(&str, Choice)]) {
+/// A button that glows white under the pointer or finger.
+#[derive(Component)]
+pub struct Glow;
+
+/// Marks a button that stays lit, such as the open tab.
+#[derive(Component)]
+pub struct Active;
+
+/// The full-screen layer every menu page is built on.
+pub fn root(position: (JustifyContent, AlignItems), padding: UiRect) -> impl Bundle {
+    (
+        MenuUi,
+        Node {
+            width: percent(100),
+            height: percent(100),
+            justify_content: position.0,
+            align_items: position.1,
+            padding,
+            ..default()
+        },
+    )
+}
+
+/// The black panel menus sit on.
+pub fn panel(theme: &Theme, gap: f32, padding: UiRect) -> impl Bundle {
+    (
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexStart,
+            row_gap: px(gap),
+            padding,
+            border: UiRect::all(px(2)),
+            ..default()
+        },
+        BackgroundColor(theme.panel),
+        BorderColor::all(theme.edge),
+    )
+}
+
+/// A sharp-cornered button. Add a component to say what it does.
+pub fn button(theme: &Theme, width: f32, height: f32) -> impl Bundle {
+    (
+        Button,
+        ActivateOnPress,
+        Hovered::default(),
+        Glow,
+        Node {
+            width: px(width),
+            height: px(height),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(px(2)),
+            ..default()
+        },
+        BackgroundColor(theme.button),
+        BorderColor::all(theme.edge),
+        BoxShadow::new(Color::NONE, px(0), px(0), px(1), px(10)),
+    )
+}
+
+pub fn label(theme: &Theme, text: impl Into<String>, size: f32) -> impl Bundle {
+    (Text::new(text), TextFont { font_size: FontSize::Px(size), ..default() }, TextColor(theme.text))
+}
+
+/// Small version number, bottom right.
+fn version(theme: &Theme) -> impl Bundle {
+    (
+        Text::new(format!("v{}", env!("CARGO_PKG_VERSION"))),
+        TextFont { font_size: FontSize::Px(12.0), ..default() },
+        TextColor(theme.text.with_alpha(0.7)),
+        TextShadow::default(),
+        Node { position_type: PositionType::Absolute, right: px(12), bottom: px(8), ..default() },
+    )
+}
+
+fn spawn_main(commands: &mut Commands, theme: &Theme) {
     commands
-        .spawn((
-            MenuUi,
-            Node {
-                width: percent(100),
-                height: percent(100),
-                justify_content: JustifyContent::FlexStart,
-                align_items: AlignItems::FlexEnd,
-                padding: UiRect::all(px(24)),
-                ..default()
-            },
-        ))
+        .spawn(root((JustifyContent::FlexStart, AlignItems::FlexEnd), UiRect::all(px(24))))
         .with_children(|root| {
-            // Small version number, bottom right.
-            root.spawn((
-                Text::new(format!("v{}", env!("CARGO_PKG_VERSION"))),
-                TextFont { font_size: FontSize::Px(12.0), ..default() },
-                TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),
-                TextShadow::default(),
-                Node { position_type: PositionType::Absolute, right: px(12), bottom: px(8), ..default() },
-            ));
-            root.spawn((
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::FlexStart,
-                    row_gap: px(10),
-                    padding: UiRect::axes(px(34), px(24)),
-                    border: UiRect::all(px(2)),
-                    ..default()
-                },
-                BackgroundColor(PANEL),
-                BorderColor::all(EDGE),
-            ))
-            .with_children(|panel| {
+            root.spawn(version(theme));
+            root.spawn(panel(theme, 10.0, UiRect::axes(px(34), px(24)))).with_children(|panel| {
                 panel.spawn((
-                    Text::new(title),
-                    TextFont { font_size: FontSize::Px(44.0), ..default() },
-                    TextColor(TEXT),
+                    label(theme, "Your World", 44.0),
                     TextShadow::default(),
                     Node { margin: UiRect::bottom(px(10)), ..default() },
                 ));
-                for &(label, choice) in choices {
-                    panel
-                        .spawn((
-                            Button,
-                            ActivateOnPress,
-                            Hovered::default(),
-                            choice,
-                            Node {
-                                width: px(230),
-                                height: px(46),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                border: UiRect::all(px(2)),
-                                ..default()
-                            },
-                            BackgroundColor(BUTTON),
-                            BorderColor::all(EDGE),
-                            BoxShadow::new(Color::NONE, px(0), px(0), px(1), px(10)),
-                        ))
-                        .with_child((
-                            Text::new(label),
-                            TextFont { font_size: FontSize::Px(20.0), ..default() },
-                            TextColor(TEXT),
-                        ));
+                for (name, choice) in [("Play", Choice::Play), ("Settings", Choice::Settings), ("Quit", Choice::Quit)] {
+                    panel.spawn((button(theme, 230.0, 46.0), choice)).with_child(label(theme, name, 20.0));
                 }
             });
         });
 }
 
-/// Builds the menu whenever the screen changes.
-pub fn show(mut commands: Commands, screen: Res<Screen>, old: Query<Entity, With<MenuUi>>, mut shown: Local<Option<Screen>>) {
-    if *shown == Some(*screen) {
+/// Builds the current page whenever the screen or the open settings tab changes.
+pub fn show(
+    mut commands: Commands,
+    screen: Res<Screen>,
+    tab: Res<settings_ui::OpenTab>,
+    settings: Res<Settings>,
+    theme: Res<Theme>,
+    old: Query<Entity, With<MenuUi>>,
+    mut shown: Local<Option<(Screen, Tab)>>,
+) {
+    if *shown == Some((*screen, tab.0)) {
         return;
     }
-    *shown = Some(*screen);
+    *shown = Some((*screen, tab.0));
     for entity in &old {
         commands.entity(entity).despawn();
     }
     match *screen {
-        Screen::Menu => spawn_panel(
-            &mut commands,
-            "Your World",
-            &[("Play", Choice::Play), ("Settings", Choice::Settings), ("Quit", Choice::Quit)],
-        ),
-        // Empty for now: it only has a way back.
-        Screen::Settings => spawn_panel(&mut commands, "Settings", &[("Back", Choice::Back)]),
+        Screen::Menu => spawn_main(&mut commands, &theme),
+        Screen::Settings => settings_ui::spawn_settings(&mut commands, &theme, tab.0, &settings),
+        Screen::EditHud => settings_ui::spawn_editor(&mut commands, &theme),
         Screen::Playing => {}
     }
 }
 
-/// A button under the pointer or finger glows white.
+/// The HUD only shows while playing or being edited.
+pub fn sync_hud(screen: Res<Screen>, mut hud: Query<&mut Visibility, With<crate::controls::Hud>>) {
+    let want = if matches!(*screen, Screen::Playing | Screen::EditHud) { Visibility::Inherited } else { Visibility::Hidden };
+    for mut visibility in &mut hud {
+        visibility.set_if_neq(want);
+    }
+}
+
+/// A button under the pointer or finger glows white, and so does the open tab.
 pub fn highlight(
-    mut buttons: Query<(&mut BackgroundColor, &mut BorderColor, &mut BoxShadow, &Hovered, Has<Pressed>), With<Choice>>,
+    theme: Res<Theme>,
+    mut buttons: Query<(&mut BackgroundColor, &mut BorderColor, &mut BoxShadow, &Hovered, Has<Pressed>, Has<Active>), With<Glow>>,
 ) {
-    for (mut fill, mut edge, mut glow, hovered, pressed) in &mut buttons {
-        let lit = pressed || hovered.get();
+    for (mut fill, mut edge, mut glow, hovered, pressed, active) in &mut buttons {
+        let lit = pressed || hovered.get() || active;
         let (want_fill, want_edge, want_glow) = if lit {
-            (Color::srgba(0.0, 0.0, 0.0, 0.85), GLOW, Color::srgba(1.0, 1.0, 1.0, 0.6))
+            (theme.lit_fill, theme.glow, if active && !hovered.get() && !pressed { Color::NONE } else { theme.glow_halo })
         } else {
-            (BUTTON, EDGE, Color::NONE)
+            (theme.button, theme.edge, Color::NONE)
         };
-        if fill.0 != want_fill {
+        if fill.0 != want_fill || edge.top != want_edge {
             fill.0 = want_fill;
             *edge = BorderColor::all(want_edge);
             *glow = BoxShadow::new(want_glow, px(0), px(0), px(1), px(10));
@@ -181,6 +249,7 @@ pub fn activate(
     home: Res<Home>,
     mut clock: ResMut<Clock>,
     mut intent: ResMut<Intent>,
+    mut editing: ResMut<Editing>,
     mut player: Single<&mut Player>,
     mut status: Single<&mut Visibility, With<Status>>,
 ) {
@@ -195,7 +264,10 @@ pub fn activate(
             *screen = Screen::Playing;
         }
         Choice::Settings => *screen = Screen::Settings,
-        Choice::Back => *screen = Screen::Menu,
+        Choice::Back => {
+            *editing = Editing::default();
+            *screen = Screen::Menu;
+        }
         Choice::Quit => {
             exit.write(AppExit::Success);
         }
