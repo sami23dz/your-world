@@ -27,4 +27,4 @@ A claim describes one bounded task. Keep Status and Next steps current. Delete t
 
 ## Integration
 
-The task owner checks their change against the latest main, runs required tests and opens a PR. Any worker integrating multiple branches must inspect the combined diff and rerun relevant tests. ChatGPT may review proposals, diffs, screenshots and integration evidence independently; it does not coordinate or implement worker tasks.
+The task owner checks their change against the latest main, runs required tests and opens a PR. Any worker integrating multiple branches must inspect the combined diff and rerun relevant tests.

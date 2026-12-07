@@ -17,9 +17,5 @@
 - [ ] One line added to `CHANGELOG.md`
 - [ ] My claim file in `tasks/active/` removed
 
-## Independent review (optional; Sami decides)
-- [ ] ChatGPT review requested for a significant architectural, visual, integration or design-sensitive change
-- [ ] If a review was provided, findings were checked against this PR's actual code and commit
-- [ ] Combined changes were tested if this PR depends on or integrates another worker's work
-- [ ] Unresolved disagreements or decisions for Sami are stated below
-
+## Integration
+- [ ] If this depends on or integrates another worker's work, the combined changes were tested

@@ -35,19 +35,10 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 - **Saves:** blocks are saved by name, never by id. Settings go to `settings.txt` (validated and clamped).
 - **Hooks:** a "you have unpushed commits" warning can be stale. Check with `git ls-remote --heads origin <branch>`.
 
-## Independent review documents
-
-- [Review process](review-process.md): how ChatGPT's read-only review role works, what it can and cannot change, and how C agents should handle its findings.
-- [Review findings](reviews/): dated advisory audits. These are not source-of-truth design decisions and do not automatically authorize implementation.
-
 ## Parallel worker coordination
 
 Sami may assign several Claude workers to separate tasks at the same time. Check [tasks/README.md](../tasks/README.md) and all active claims before editing. Treat shared integration points as conflict-sensitive: especially src/lib.rs, material.rs, shader bindings, world loading, save formats and shared resources. Do not assume separate task names imply separate files. Sami resolves ownership; each worker keeps its branch based on main and opens a PR into main.
 
-## Project quality references
+## Visual direction
 
-- [Visual direction](visual-direction.md) defines the intended visual language.
-- [Quality standards](quality-standards.md) defines feature acceptance evidence.
-- [Performance budget](performance-budget.md) defines what to measure; numeric targets are pending approval.
-- [Testing strategy](testing-strategy.md) defines verification layers and regression focus.
-- [Decision records](decisions/) contain only decisions Sami has explicitly accepted.
+[docs/visual-direction.md](visual-direction.md) describes the intended look.
