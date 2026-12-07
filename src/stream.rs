@@ -113,6 +113,17 @@ impl Terrain {
         changed.len()
     }
 
+    /// Removes everything this world put on screen, before another world replaces it.
+    pub fn despawn_all(&mut self, commands: &mut Commands) {
+        for entity in self.shown.drain().flat_map(|(_, entities)| entities) {
+            commands.entity(entity).despawn();
+        }
+        self.generating.clear();
+        self.meshing.clear();
+        self.dirty.clear();
+        self.dirty_flow.clear();
+    }
+
     /// Redraws one chunk from its current blocks, if it is on screen.
     fn remesh(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, blocks: &[crate::mods::BlockType], pos: IVec2) {
         if (self.shown.contains_key(&pos) || self.meshing.contains_key(&pos))

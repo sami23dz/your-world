@@ -1,7 +1,6 @@
 //! The first-person player.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::{
     core_pipeline::tonemapping::Tonemapping,
@@ -16,7 +15,7 @@ use crate::material::{BlockMaterial, Kind};
 use crate::menu::{Home, MENU_TIME, Screen};
 use crate::stream::{START_VIEW, Terrain, fog_range};
 use crate::world::{CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
-use crate::{Blocks, Rules, generate::Generator, mods, package, render, save};
+use crate::{Blocks, Rules, generate::Generator, mods, package, render, save, worlds};
 
 const REACH: f32 = 6.0;
 const REPEAT: f32 = 0.25;
@@ -43,25 +42,87 @@ pub struct Player {
     cooldown: [f32; 2],
 }
 
-pub fn setup(
+/// The world to load next, and whether to start playing it at once. Set at startup (the
+/// world played last, shown behind the menu) and by the Worlds screen.
+#[derive(Resource, Default)]
+pub struct PendingWorld(pub Option<(String, bool)>);
+
+pub fn pending(world: Res<PendingWorld>) -> bool {
+    world.0.is_some()
+}
+
+/// Spawns the camera and the status text, and picks the world to show behind the menu.
+pub fn setup(mut commands: Commands) {
+    let base = save::folder();
+    let wanted: Option<u64> = std::env::var("YW_SEED").ok().and_then(|s| s.parse().ok());
+    match worlds::start_world(&base, wanted) {
+        Ok(id) => commands.insert_resource(PendingWorld(Some((id, false)))),
+        Err(error) => {
+            error!("Could not open or make a world: {error}");
+            commands.spawn(Text::new(format!("Could not open or make a world: {error}")));
+        }
+    }
+    commands.insert_resource(Screen::Menu);
+    commands.spawn((
+        Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection { fov: 70f32.to_radians(), ..default() }),
+        // Colors are used as painted, which also skips a full-screen pass.
+        Tonemapping::None,
+        Transform::from_translation(Vec3::new(0.0, 100.0, 0.0)),
+        // MSAA crashes some Android GPUs.
+        #[cfg(target_os = "android")]
+        Msaa::Off,
+        Player::default(),
+    ));
+    commands.spawn((
+        Status,
+        // Shown once the game starts.
+        Visibility::Hidden,
+        Text::default(),
+        TextFont { font_size: FontSize::Px(13.0), ..default() },
+        TextShadow::default(),
+        Node { position_type: PositionType::Absolute, top: px(10), left: px(40), ..default() },
+    ));
+}
+
+/// Loads the world in `PendingWorld`: its mods, its save, its terrain. The old world's chunks
+/// and horizon are removed first. Then it either waits behind the menu or starts playing.
+pub fn load_world(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<BlockMaterial>>,
+    mut pending: ResMut<PendingWorld>,
+    old: (Option<ResMut<Terrain>>, Option<ResMut<Horizon>>),
+    mut player: Single<&mut Player>,
+    mut status: Single<&mut Visibility, With<Status>>,
 ) {
+    let Some((id, play)) = pending.0.take() else { return };
+    let base = save::folder();
+    let Some(info) = worlds::read(&base, &id) else {
+        error!("World {id} is missing");
+        return;
+    };
+    let (old_terrain, old_horizon) = old;
+    let view = old_terrain.as_ref().map(|t| t.view);
+    if let Some(mut terrain) = old_terrain {
+        terrain.despawn_all(&mut commands);
+    }
+    if let Some(mut horizon) = old_horizon {
+        horizon.despawn_all(&mut commands);
+    }
+
     let mut registry = mods::base_mod().unwrap_or_else(|error| {
         error!("Base mod failed: {error:?}");
         commands.spawn(Text::new(format!("Base mod FAILED: {error:?}")));
         mods::Registry::default()
     });
-    // Extra mods: packages (folders) or loose .wat/.wasm files in the "mods" folder next to the saves.
-    let folder = save::folder();
+    // Extra mods: packages (folders) or loose .wat/.wasm files in the "mods" folder next to the saves,
+    // minus the ones this world has turned off.
     let safe = std::env::var("YW_SAFE").is_ok_and(|v| v == "1");
-    package::load_all(&mut registry, &folder.join("mods"), safe);
-    let _ = std::fs::write(folder.join("mods-report.txt"), registry.report_text());
+    package::load_all(&mut registry, &base.join("mods"), safe, &info.off);
+    let _ = std::fs::write(worlds::world_dir(&base, &id).join("mods-report.txt"), registry.report_text());
 
-    // The world continues where it was left. YW_SEED picks (or starts) a world by seed.
-    let wanted: Option<u64> = std::env::var("YW_SEED").ok().and_then(|s| s.parse().ok());
-    let path = folder.join(wanted.map_or_else(|| "world.yw".to_string(), |s| format!("world-{s}.yw")));
+    let path = worlds::save_path(&base, &id);
     let id_of = |name: &str| registry.blocks.iter().rposition(|b| b.name == name).map(|i| i as u8 + 1);
     let saved = std::fs::read(&path).ok().and_then(|bytes| {
         let data = save::decode(&bytes, id_of);
@@ -73,13 +134,12 @@ pub fn setup(
         }
         data
     });
-    let seed = saved.as_ref().map(|s| s.seed).or(wanted).unwrap_or_else(|| {
-        SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 % 1_000_000_000)
-    });
-    info!("World seed {seed}{}", if saved.is_some() { " (continuing a saved world)" } else { "" });
+    let seed = info.seed;
+    info!("World {} seed {seed}{}", info.name, if saved.is_some() { " (continuing a saved world)" } else { "" });
     // The menu shows a bright morning; Play goes back to the time the world was left at.
     let saved_time = saved.as_ref().map_or(crate::clock::START_TIME, |s| s.time);
-    let clock = Clock::new(MENU_TIME, registry.setting("day_length", 600.0));
+    let day_length = registry.setting("day_length", 600.0);
+    let clock = Clock::new(if play { saved_time } else { MENU_TIME }, day_length);
     let generator = Generator::new(seed, &registry);
     let spawn = generator.spawn();
     commands.insert_resource(Rules(Arc::new(registry.clone())));
@@ -103,6 +163,9 @@ pub fn setup(
             kind,
         }));
     let mut terrain = Terrain::new(generator, registry.id("water"), [solid, cutout, water]);
+    if let Some(view) = view {
+        terrain.view = view;
+    }
     if let Some(saved) = &saved {
         terrain.world.load_edits(saved.edits.clone());
     }
@@ -122,30 +185,17 @@ pub fn setup(
         pitch: -0.1,
         flying: false,
     });
-    commands.insert_resource(Home { player: start, time: saved_time });
-    commands.insert_resource(Screen::Menu);
-    let mut player = Player::default();
+    commands.insert_resource(Home { player: start });
     player.restore(start);
-    commands.spawn((
-        Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection { fov: 70f32.to_radians(), ..default() }),
-        // Colors are used as painted, which also skips a full-screen pass.
-        Tonemapping::None,
-        Transform::from_translation(player.feet + Vec3::Y * 1.6),
-        // MSAA crashes some Android GPUs.
-        #[cfg(target_os = "android")]
-        Msaa::Off,
-        player,
-    ));
-    commands.spawn((
-        Status,
-        // Shown once the game starts.
-        Visibility::Hidden,
-        Text::default(),
-        TextFont { font_size: FontSize::Px(13.0), ..default() },
-        TextShadow::default(),
-        Node { position_type: PositionType::Absolute, top: px(10), left: px(40), ..default() },
-    ));
+    commands.insert_resource(Intent::default());
+    if play {
+        worlds::touch(&base, &id);
+        **status = Visibility::Inherited;
+        commands.insert_resource(Screen::Playing);
+    } else {
+        **status = Visibility::Hidden;
+        commands.insert_resource(Screen::Menu);
+    }
 }
 
 pub fn show_status(

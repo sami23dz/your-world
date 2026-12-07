@@ -3,6 +3,8 @@ pub mod clock;
 pub mod generate;
 pub mod mods;
 pub mod package;
+pub mod worlds;
+pub mod worlds_ui;
 pub mod noise;
 pub mod save;
 pub mod water;
@@ -58,15 +60,21 @@ pub fn main() {
         .insert_resource(settings::Settings::load())
         .init_resource::<menu::Theme>()
         .init_resource::<settings_ui::OpenTab>()
+        .init_resource::<worlds_ui::WorldsUi>()
+        .init_resource::<player::PendingWorld>()
+        .init_resource::<menu::Screen>()
         .init_resource::<controls::Editing>()
         .init_resource::<controls::Intent>()
         .init_resource::<controls::Fingers>()
-        .add_systems(Startup, (player::setup, sky::spawn, lighting::spawn, particles::spawn).chain())
+        .add_systems(Startup, (player::setup, player::load_world, sky::spawn, lighting::spawn, particles::spawn, worlds_ui::dev_screen).chain())
         .add_observer(menu::activate)
         .add_observer(settings_ui::press)
+        .add_observer(worlds_ui::press)
         .add_systems(
             Update,
             (
+                player::load_world.run_if(player::pending),
+                worlds_ui::sync_drafts,
                 menu::show,
                 menu::highlight,
                 menu::sync_hud,

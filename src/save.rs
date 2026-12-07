@@ -197,6 +197,10 @@ pub fn autosave(
         return;
     }
     slot.since = 0.0;
+    // The world may have been deleted from the Worlds screen: never bring its folder back.
+    if !slot.path.parent().is_some_and(Path::exists) {
+        return;
+    }
     let data = SaveData {
         seed: slot.seed,
         time: clock.time,

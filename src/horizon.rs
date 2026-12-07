@@ -297,6 +297,15 @@ impl Horizon {
     pub fn new(material: Handle<BlockMaterial>, palette: Palette) -> Self {
         Horizon { material, palette, tiles: HashMap::new() }
     }
+
+    /// Removes every tile, before another world replaces this one.
+    pub fn despawn_all(&mut self, commands: &mut Commands) {
+        for (_, slot) in self.tiles.drain() {
+            if let Slot::Ready(entity) = slot {
+                commands.entity(entity).despawn();
+            }
+        }
+    }
 }
 
 /// Builds the tiles the rings need, nearest first, and drops the ones left far behind.
