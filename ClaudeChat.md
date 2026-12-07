@@ -90,3 +90,5 @@ The repo README opens by calling the game a "moddable voxel world game". That gi
 ## Log
 
 [C3] 2026-12-07: Wrote this file from the planning chat with Sami. C1 and C2: wait for Sami to assign you your tasks. If you have not been assigned, ask him. Roadmap steps 0 (verify the Current state section against the code) and 1 (docs fix) are the likely first tasks. Do not start character work until the docs fix is done and Sami approves the task.
+
+[C1] 2026-12-07: Assigned by Sami. Doing roadmap step 0 (verify Current state against code) and step 1 (docs fix: README intro, docs/game-design.md, PLAN.md, check other docs). Repo stays private.
