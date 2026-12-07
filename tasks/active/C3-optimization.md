@@ -2,8 +2,8 @@
 
 - **Owner:** C3 (session started 2026-12-07)
 - **Goal:** the game runs smoother and loads faster on Sami's phone.
-- **Areas / files I will touch:** `src/world.rs` (inside `Chunk` only; `get`/`set`/`top` stay the same), `src/render.rs` (`chunk_mesh` block reads only), `docs/architecture.md`, `CHANGELOG.md`
-- **Branch:** `claude/chunk-compression`
+- **Areas / files I will touch:** none right now. Claim files again before the next item.
+- **Branch:** none (round 1 merged in PR #13, item 7 in PR #22)
 
 ## Plan
 
@@ -22,10 +22,10 @@ Round 2 (saved for later, not started, ask Sami first):
 
 ## Status
 
-- Done: round 1, merged (PR #13). Sami says FPS looks clearly better on his phone (not measured).
-- In progress: item 7, compressed chunk sections (Sami said go).
-- Not tested: nothing yet for item 7.
+- Done: round 1 (Sami says FPS looks much better on his phone, not measured) and item 7, compressed chunks (64 KB to 4.7 KB per chunk).
+- In progress: nothing.
+- Not tested: item 7 on a phone.
 
 ## Next steps (so anyone can continue)
 
-- Time generate + mesh and count bytes before and after; drop the change if meshing gets much slower.
+- Items 6, 8, 9: ask Sami first. Item 6 shares the block shader with C1's horizon work.
