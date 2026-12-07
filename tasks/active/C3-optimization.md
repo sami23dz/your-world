@@ -2,7 +2,7 @@
 
 - **Owner:** C3 (session started 2026-12-07)
 - **Goal:** the game runs smoother and loads faster on Sami's phone.
-- **Areas / files I will touch:** `src/world.rs` (inside `Chunk` only; `get`/`set`/`top` stay the same), `docs/architecture.md`, `CHANGELOG.md`
+- **Areas / files I will touch:** `src/world.rs` (inside `Chunk` only; `get`/`set`/`top` stay the same), `src/render.rs` (`chunk_mesh` block reads only), `docs/architecture.md`, `CHANGELOG.md`
 - **Branch:** `claude/chunk-compression`
 
 ## Plan
