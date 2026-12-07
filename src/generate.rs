@@ -25,6 +25,19 @@ pub struct Column {
     pub water: i32,
 }
 
+/// A box of a distant tree: a trunk (wood) or a canopy (leaves).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TreeBox {
+    pub min: Vec3,
+    pub max: Vec3,
+    pub leaves: bool,
+}
+
+/// Size classes of trees, as in `SIZES`.
+pub const SMALL: usize = 0;
+pub const HOUSE: usize = 1;
+pub const TOWER: usize = 2;
+
 #[derive(Clone)]
 pub struct Generator {
     pub seed: u64,
@@ -79,6 +92,14 @@ enum Size {
 }
 
 const SIZES: [(Size, i32, i32); 3] = [(Size::Small, 9, 5), (Size::House, 19, 11), (Size::Tower, 72, 22)];
+
+/// A crown as three tiers, narrow at both ends, so it reads as a rounded cloud.
+fn tiers(put: &mut impl FnMut(Vec3, f32, f32, f32, bool), center: Vec3, half: f32, low: f32, high: f32) {
+    let third = (high - low) / 3.0;
+    for (tier, share) in [0.7, 1.0, 0.6].into_iter().enumerate() {
+        put(center, half * share, low + third * tier as f32, low + third * (tier + 1) as f32, true);
+    }
+}
 
 impl Generator {
     pub fn new(seed: u64, mods: &Registry) -> Self {
@@ -307,6 +328,59 @@ impl Generator {
         // No trees hovering over a cave mouth.
         (dry && unit(salt, gx, 0, gz) < chance * self.trees && !self.cave(x, column.height, z, column))
             .then_some(base)
+    }
+
+    /// The trees of one size class rooted in `min..max` (blocks, x and z), each as a few
+    /// boxes that follow the real tree's size and shape closely enough to read from afar.
+    /// Costs a column lookup per tree, not a chunk.
+    pub fn far_trees(&self, class: usize, min: IVec2, max: IVec2) -> Vec<TreeBox> {
+        let (_, spacing, reach) = SIZES[class];
+        let first = (min - reach - spacing).map(|v| v.div_euclid(spacing));
+        let last = (max + reach).map(|v| v.div_euclid(spacing));
+        let mut boxes = Vec::new();
+        for gz in first.y..=last.y {
+            for gx in first.x..=last.x {
+                let Some(base) = self.tree_in(class, gx, gz) else { continue };
+                if base.x < min.x || base.x >= max.x || base.z < min.y || base.z >= max.y {
+                    continue;
+                }
+                let random = hash(self.salt(60), base.x, class as i32, base.z);
+                let r = |n| unit(random, n, 0, 0);
+                let foot = Vec3::new(base.x as f32 + 0.5, base.y as f32 + 1.0, base.z as f32 + 0.5);
+                let mut put = |center: Vec3, half: f32, low: f32, high: f32, leaves: bool| {
+                    boxes.push(TreeBox {
+                        min: Vec3::new(center.x - half, foot.y + low, center.z - half),
+                        max: Vec3::new(center.x + half, foot.y + high, center.z + half),
+                        leaves,
+                    });
+                };
+                match class {
+                    SMALL => {
+                        let height = 4.5 + r(2) * 3.0;
+                        let angle = r(1) * std::f32::consts::TAU;
+                        let top = foot + Vec3::new(angle.cos(), 0.0, angle.sin()) * (1.5 + r(3) * 1.5);
+                        put(foot, 0.8, 0.0, height * 0.9, false);
+                        tiers(&mut put, top, 2.6 + r(5), height - 0.6, height + 1.6);
+                    }
+                    HOUSE => {
+                        let height = 9.0 + r(1) * 7.0;
+                        put(foot, 1.7, 0.0, height * 0.6, false);
+                        tiers(&mut put, foot, 8.0, height * 0.62, height * 0.95);
+                        tiers(&mut put, foot, 4.2, height * 0.9, height * 1.1 + 2.4);
+                    }
+                    _ => {
+                        let height = 38.0 + r(1) * 28.0;
+                        let girth = 3.0 + r(2) * 1.3;
+                        let lean = Vec3::new(r(3) * 8.0 - 4.0, 0.0, r(4) * 8.0 - 4.0);
+                        put(foot, girth + 5.0, -3.0, 10.0, false);
+                        put(foot + lean * 0.5, girth * 0.85, 10.0, height * 0.95, false);
+                        tiers(&mut put, foot + lean * 0.5, 19.0, height * 0.55, height * 0.78 + 6.0);
+                        tiers(&mut put, foot + lean * 0.8, 14.0, height * 0.78, height + 6.5);
+                    }
+                }
+            }
+        }
+        boxes
     }
 
     fn plant(&self, pos: IVec2, chunk: &mut Chunk) {

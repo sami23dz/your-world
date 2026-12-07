@@ -10,13 +10,15 @@ import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_text
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var layers_sampler: sampler;
 // fog color
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> sky: vec4<f32>;
-// x fog start, y fog end, z horizon hole radius, w daylight (1 day, 0 night)
+// x fog start, y fog end, w daylight (1 day, 0 night)
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> range: vec4<f32>;
 
 // xyz toward the sun, w glow
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> sun: vec4<f32>;
 // haze color toward the sun, a low morning mist
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> warm: vec4<f32>;
+// the square of ground the real chunks cover: min x, min z, max x, max z
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var<uniform> cover: vec4<f32>;
 // x time for the leaves in the wind
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> wind: vec4<f32>;
 
@@ -41,9 +43,15 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
     }
-    // Real chunks cover the ground near the player.
+    // Each horizon ring is cut to its own band (carried in the uv); the real chunks cover the rest.
     @if(HORIZON) {
-        if length(away.xz) < range.z {
+        let d = length(away.xz);
+        let p = mesh.world_position.xz;
+        // Land is cut two chunks inside the real chunks, which also fills chunks still loading
+        // (it sits lower, so real ground always wins). Trees are cut exactly at their edge.
+        let margin = select(32.0, 0.0, mesh.uv_b.x > 0.5);
+        let covered = all(p > cover.xy + margin) && all(p < cover.zw - margin);
+        if covered || d < mesh.uv.x || d >= mesh.uv.y {
             discard;
         }
     }

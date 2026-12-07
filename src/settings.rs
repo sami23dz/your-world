@@ -27,7 +27,10 @@ pub struct Def {
     pub text: fn(usize) -> String,
 }
 
-pub const DEFS: [Def; 5] = [
+/// How far the horizon reaches for each option, in blocks. Option 0 is off.
+pub const HORIZON_REACH: [f32; 6] = [0.0, 256.0, 512.0, 1024.0, 2048.0, 4096.0];
+
+pub const DEFS: [Def; 6] = [
     Def {
         tab: Tab::Video,
         label: "View distance",
@@ -35,6 +38,14 @@ pub const DEFS: [Def; 5] = [
         get: |s| s.view.map_or(0, |v| (v - (MIN_VIEW - 1)) as usize),
         set: |s, i| s.view = (i > 0).then(|| MIN_VIEW - 1 + i as i32),
         text: |i| if i == 0 { "Auto".into() } else { format!("{} chunks", MIN_VIEW - 1 + i as i32) },
+    },
+    Def {
+        tab: Tab::Video,
+        label: "Horizon",
+        count: HORIZON_REACH.len(),
+        get: |s| s.horizon,
+        set: |s, i| s.horizon = i.min(HORIZON_REACH.len() - 1),
+        text: |i| if i == 0 { "Off".into() } else { format!("{} chunks", HORIZON_REACH[i] as i32 / 16) },
     },
     Def {
         tab: Tab::Video,
@@ -142,6 +153,8 @@ pub struct Settings {
     /// None lets the game adjust to the device.
     pub view: Option<i32>,
     pub shadows: Option<u8>,
+    /// Index into `HORIZON_REACH`.
+    pub horizon: usize,
     pub fov: f32,
     pub sensitivity: f32,
     pub invert_y: bool,
@@ -150,7 +163,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { view: None, shadows: None, fov: 70.0, sensitivity: 1.0, invert_y: false, layout: HudLayout::default() }
+        Settings { view: None, shadows: None, horizon: 3, fov: 70.0, sensitivity: 1.0, invert_y: false, layout: HudLayout::default() }
     }
 }
 
@@ -165,6 +178,7 @@ impl Settings {
         let mut out = String::new();
         out.push_str(&format!("view={}\n", self.view.map_or("auto".to_string(), |v| v.to_string())));
         out.push_str(&format!("shadows={}\n", self.shadows.map_or("auto", |v| ["off", "medium", "high"][v as usize])));
+        out.push_str(&format!("horizon={}\n", self.horizon));
         out.push_str(&format!("fov={}\nsensitivity={}\ninvert_y={}\n", self.fov, self.sensitivity, self.invert_y));
         for (i, item) in self.layout.items.iter().enumerate() {
             out.push_str(&format!("piece{i}={},{},{}\n", item.offset.x, item.offset.y, item.scale));
@@ -196,6 +210,7 @@ impl Settings {
                         _ => s.shadows,
                     }
                 }
+                "horizon" => s.horizon = value.parse::<usize>().ok().filter(|&v| v < HORIZON_REACH.len()).unwrap_or(s.horizon),
                 "fov" => s.fov = number(value).map_or(s.fov, |v| v.clamp(50.0, 110.0)),
                 "sensitivity" => s.sensitivity = number(value).map_or(s.sensitivity, |v| v.clamp(0.25, 2.5)),
                 "invert_y" => s.invert_y = value == "true",
@@ -282,7 +297,7 @@ mod tests {
 
     #[test]
     fn settings_survive_saving() {
-        let mut s = Settings { view: Some(5), shadows: Some(2), fov: 95.0, sensitivity: 1.75, invert_y: true, ..default() };
+        let mut s = Settings { view: Some(5), shadows: Some(2), horizon: 5, fov: 95.0, sensitivity: 1.75, invert_y: true, ..default() };
         s.layout.move_to(2, Vec2::new(400.0, 250.0), SCREEN);
         s.layout.resize(3, 1.3, SCREEN);
         assert_eq!(Settings::from_text(&s.to_text()), s);

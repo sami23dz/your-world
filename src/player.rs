@@ -11,7 +11,7 @@ use bevy::{
 
 use crate::clock::Clock;
 use crate::controls::{Action, HOTBAR, Intent};
-use crate::horizon::Horizon;
+use crate::horizon::{Horizon, Palette};
 use crate::material::{BlockMaterial, Kind};
 use crate::menu::{Home, MENU_TIME, Screen};
 use crate::stream::{START_VIEW, Terrain, fog_range};
@@ -97,6 +97,7 @@ pub fn setup(
             range,
             sun: clock.sun_uniform(),
             warm: clock.warm_uniform(),
+            cover: Vec4::ZERO,
             wind: Vec4::ZERO,
             kind,
         }));
@@ -107,11 +108,11 @@ pub fn setup(
     commands.insert_resource(save::Slot::new(path, seed, terrain.world.edit_version()));
     commands.insert_resource(terrain);
     commands.insert_resource(clock);
-    let color = |name: &str| {
+    let palette = Palette::new(|name| {
         let id = registry.id(name) as usize;
-        id.checked_sub(1).map_or(0x808080, |i| registry.blocks[i].top)
-    };
-    commands.insert_resource(Horizon::new(far, ["grass", "stone", "sand", "water", "leaves"].map(color)));
+        id.checked_sub(1).map_or((0x808080, 0x808080), |i| (registry.blocks[i].top, registry.blocks[i].side))
+    });
+    commands.insert_resource(Horizon::new(far, palette));
     commands.insert_resource(Blocks(registry.blocks));
 
     let start = saved.as_ref().and_then(|s| s.player).unwrap_or(save::PlayerState {

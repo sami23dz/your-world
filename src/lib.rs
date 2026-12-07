@@ -8,7 +8,6 @@ pub mod water;
 pub mod world;
 
 mod controls;
-#[allow(dead_code)]
 mod horizon;
 mod lighting;
 mod particles;
@@ -99,5 +98,6 @@ pub fn main() {
             )
                 .chain(),
         )
+        .add_systems(Update, (horizon::stream_horizon, horizon::fit_camera))
         .run();
 }
