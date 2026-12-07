@@ -30,14 +30,18 @@ pub struct Def {
 /// How far the horizon reaches for each option, in blocks. Option 0 is off.
 pub const HORIZON_REACH: [f32; 6] = [0.0, 256.0, 512.0, 1024.0, 2048.0, 4096.0];
 
+/// The view distances (chunks) a player can pick; option 0 is Auto.
+pub const VIEW_STEPS: [i32; 13] = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32];
+
 pub const DEFS: [Def; 6] = [
     Def {
         tab: Tab::Video,
         label: "View distance",
-        count: 7,
-        get: |s| s.view.map_or(0, |v| (v - (MIN_VIEW - 1)) as usize),
-        set: |s, i| s.view = (i > 0).then(|| MIN_VIEW - 1 + i as i32),
-        text: |i| if i == 0 { "Auto".into() } else { format!("{} chunks", MIN_VIEW - 1 + i as i32) },
+        count: VIEW_STEPS.len() + 1,
+        // A file edited by hand may hold a value between two steps: show the nearest one.
+        get: |s| s.view.map_or(0, |v| 1 + (0..VIEW_STEPS.len()).min_by_key(|&i| (VIEW_STEPS[i] - v).abs()).unwrap_or(0)),
+        set: |s, i| s.view = i.checked_sub(1).map(|i| VIEW_STEPS[i.min(VIEW_STEPS.len() - 1)]),
+        text: |i| if i == 0 { "Auto".into() } else { format!("{} chunks", VIEW_STEPS[i - 1]) },
     },
     Def {
         tab: Tab::Video,
@@ -289,7 +293,7 @@ mod tests {
             }
         }
         let mut s = Settings::default();
-        (DEFS[0].set)(&mut s, 6);
+        (DEFS[0].set)(&mut s, DEFS[0].count - 1);
         assert_eq!(s.view, Some(MAX_VIEW));
         (DEFS[0].set)(&mut s, 0);
         assert_eq!(s.view, None);
