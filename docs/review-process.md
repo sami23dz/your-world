@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Your World uses two complementary AI roles:
+Your World uses multiple independent contributors with separate responsibilities:
 
-- **C agents (including Claude):** implement tasks, modify code and assets, run tests, and maintain the project.
+- **Claude workers (currently C1–C4, with additional workers possible):** each implements only the task Sami assigns, modifies code/assets/docs within that task, runs tests and reports evidence. Workers may operate in parallel and must coordinate through active claims, branches and PRs. Sami owns task assignment and conflict resolution.\n- **ChatGPT reviewer:** independently reads the repository and evaluates code, documentation, plans, proposed changes, screenshots and worker conclusions. It does not implement.
 - **ChatGPT reviewer:** independently reads the repository and evaluates code, documentation, plans, proposed changes and C-agent conclusions. It does not implement.
 
 The reviewer exists to catch mistakes that can survive a coding-agent session: incorrect claims about what the code does, architecture misunderstandings, missing requirements, contradictory docs, weak technical choices, unexamined trade-offs, visual-quality shortcomings, Android/performance risks, and recommendations that are not supported by evidence.
@@ -32,7 +32,7 @@ Repository changes made by this role are limited to Markdown review and guidance
 
 Sami can ask ChatGPT to review a specific question, system, C-agent recommendation, pull request, commit, or the overall repository. Give it the relevant branch/commit or PR where possible.
 
-A useful review should:
+For multi-worker changes, review both each worker's contribution and the integrated result. Do not assume separate worker tasks are conflict-free. Check shared files, resource ownership, shader bindings, public interfaces, world lifecycle and save compatibility. A worker's isolated tests do not establish that the combined branches work.\n\nFor visual changes, use the screenshot protocol in [visual-direction.md](visual-direction.md). Screenshots support appearance review but do not establish mobile performance.\n\nA useful review should:
 1. Read this process, the relevant design/architecture docs, and the actual files involved.
 2. Inspect the implementation itself rather than relying only on Claude/C-agent summaries.
 3. Check whether claims match the code and whether docs match the implementation.
