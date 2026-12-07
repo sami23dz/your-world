@@ -6,6 +6,20 @@ Your id is the one Sami gives you. If he gave none, ask him.
 
 **First time here:** read this file, then [docs/game-design.md](docs/game-design.md) and [docs/architecture.md](docs/architecture.md). Read [docs/review-process.md](docs/review-process.md) to understand the independent review role and how to request/use a review.
 
+## Multi-worker coordination
+
+Sami assigns work to multiple Claude workers (currently C1–C4; more may be added). Treat each worker as an independent contributor with a separate task and branch, not as one shared session.
+
+- Before starting, inspect every claim in tasks/active/ and read tasks/README.md. A different task title does not mean there is no overlap.
+- Claim exact files and shared systems. If another active claim touches the same files, shader bindings, resources, public interfaces or tightly coupled systems, stop and ask Sami to resolve ownership.
+- Do not assume another worker knows about your changes. Communicate dependencies in task claims and PR descriptions.
+- Never edit another worker's claim file or silently take over their branch.
+- Keep branches based on latest main; PRs target main, never another worker's branch.
+- Sami coordinates priorities, ownership and integration. No worker is automatically the project lead unless Sami assigns that role.
+- Before merging integrated work, inspect the combined diff and rerun relevant tests. A clean individual branch does not prove the combined changes work.
+
+Read tasks/README.md for the full claim and parallel-work rules.
+
 ## Independent review partner
 
 Sami may use **ChatGPT as an independent reviewing partner** alongside the C-series coding agents. ChatGPT's role is deliberately separate from implementation:
