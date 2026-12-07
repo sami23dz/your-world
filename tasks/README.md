@@ -1,6 +1,6 @@
 # Worker task coordination
 
-Sami assigns work to the Claude workers (currently C1–C4, with additional workers possible). Workers may operate in parallel, so task ownership and file overlap must be explicit.
+Sami assigns work to the Claude workers (currently C1–C4, with additional workers possible). Workers may operate in parallel, so task ownership and file overlap must be explicit. Every worker currently doing repository work must have its own claim file in tasks/active/. If a worker has been assigned work but has not claimed it yet, it must claim before editing code.
 
 ## Before starting
 
