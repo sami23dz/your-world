@@ -299,9 +299,14 @@ fn read_assets(dir: &Path, package: &str, out: &mut Vec<Asset>) {
     }
 }
 
+/// The packages in `folder` that could be loaded (readable `mod.toml`), by id, for a mod list.
+pub fn available(folder: &Path) -> Vec<Manifest> {
+    discover(folder, &mut Vec::new()).into_iter().map(|f| f.manifest).collect()
+}
+
 /// Loads every package in `folder` after the base game, in a safe order.
-/// `safe` loads the base game only. A `disabled.txt` in the folder (one id per line) turns mods off.
-pub fn load_all(registry: &mut Registry, folder: &Path, safe: bool) {
+/// `safe` loads the base game only. A `disabled.txt` in the folder (one id per line) and `off` (a world's own list) turn mods off.
+pub fn load_all(registry: &mut Registry, folder: &Path, safe: bool, off: &[String]) {
     let base = parse_manifest(include_str!("../mods/base/mod.toml"), "base").expect("base mod.toml");
     registry.report.push(ModReport::new(&base));
     let mut loaded: Vec<(String, Vec<String>)> = vec![("base".into(), Vec::new())];
@@ -313,6 +318,7 @@ pub fn load_all(registry: &mut Registry, folder: &Path, safe: bool) {
         .lines()
         .map(|l| strip_comment(l).trim().to_string())
         .filter(|l| !l.is_empty())
+        .chain(off.iter().cloned())
         .collect();
     let (ordered, looping) = order(found);
     for f in looping {
@@ -404,7 +410,7 @@ mod tests {
 
     fn load(dir: &Path, safe: bool) -> Registry {
         let mut r = crate::mods::base_mod().unwrap();
-        load_all(&mut r, dir, safe);
+        load_all(&mut r, dir, safe, &[]);
         r
     }
 
@@ -496,6 +502,20 @@ mod tests {
         assert!(status(&r, "d").unwrap().contains("needs mod 'missing'"));
         assert!(status(&r, "e").unwrap().contains("conflicts with 'c'"));
         assert!(status(&r, "f").unwrap().contains("loop"));
+    }
+
+    #[test]
+    fn a_worlds_own_list_turns_mods_off_and_the_mod_list_shows_what_exists() {
+        let dir = temp();
+        write(&dir, "ruby.wat", RUBY);
+        write(&dir, "gems/mod.toml", "name = \"Gems\"");
+        let ids: Vec<_> = available(&dir).into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["gems", "ruby"]);
+        let mut r = crate::mods::base_mod().unwrap();
+        load_all(&mut r, &dir, false, &["ruby".to_string()]);
+        assert_eq!(r.id("ruby"), 0);
+        assert_eq!(status(&r, "ruby").as_deref(), Some("turned off"));
+        assert_eq!(status(&r, "gems").as_deref(), Some("ok"));
     }
 
     #[test]
