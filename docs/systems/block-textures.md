@@ -10,4 +10,4 @@ Grass sides show the colour of the block named "dirt" under a ragged green fring
 
 Tools: `YW_ATLAS=out.ppm cargo test dump_variants -- --ignored` writes all variants as a picture; `cargo test vertex_count -- --ignored --nocapture` counts vertices.
 
-Wood bark is lit ridges split by thin dark grooves with bright flecks; leaves are 2x2 clumps in four tones with a few gaps (about a tenth of the pixels).
+Wood and leaves use the original painting (broken upright bark, many small leaves with small gaps); Sami asked for it back after a rework.
