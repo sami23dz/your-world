@@ -14,4 +14,6 @@ The current horizon is a simplified, generator-sampled representation, not a ful
 - Distant terrain does not currently receive the same directional shadow treatment as nearby chunk geometry.
 - Compare distant tree silhouettes and lighting against loaded chunks.
 
+First look at screenshots ([before set](../reviews/screenshots/2026-12-07-horizon-before/README.md)): the far trees being smooth, untextured and bigger than real trees is clearly visible and swaps in plain view; ring bands and a lighting seam are not obvious in stills (not tested while moving); missing edits is confirmed by the code.
+
 These are known review concerns, not approved implementation tasks. See [the visual rendering review](../reviews/2026-12-07-visual-rendering-review.md). Capture and profile before selecting a fix.

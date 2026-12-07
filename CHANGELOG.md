@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Screenshot variables `YW_PLAY`, `YW_TIME`, `YW_CAM` and a first set of horizon "before" screenshots for review (C1).
 - Documentation: established multi-worker task coordination, independent review workflow, visual direction, quality standards, Android performance measurement and testing guidance.
 
 - Textures: dirt is a lighter, warmer brown with softer grain; grass blocks show soil with a ragged green fringe on the sides and soil underneath (C2).

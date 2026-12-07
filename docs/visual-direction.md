@@ -32,6 +32,8 @@ Visual quality and Android performance are joint requirements. Prefer determinis
 
 For visual changes, capture before/after images using the same seed, camera position, view direction, time of day, settings and device when possible. Include ground-level material, broad terrain, forest near/far, mountain/horizon and water/shoreline views when relevant. Use a short moving capture for LOD transitions when relevant.
 
+Repeatable capture recipe: see `docs/reviews/screenshots/2026-12-07-horizon-before/README.md` (`YW_SEED`, `YW_PLAY`, `YW_TIME`, `YW_CAM`, and a `settings.txt` with fixed view distance, shadows and horizon). Put screenshots for review in `docs/reviews/screenshots/<date>-<topic>/` with a README.
+
 Report device, build/commit, graphics settings and capture limitations. A screenshot is evidence of appearance, not proof of frame rate or memory use.
 
 ## Decision boundary
