@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Performance: chunks build on more cores, water redraws off the main thread, meshes are no longer kept twice in memory, optimized release build (C3).
 - Soft warm light in caves: a glow around the player that fades in underground (C2).
 - Repo reorganised: short README, one page per topic in `docs/`, `CLAUDE.md` for workers, `tasks/` for claims, tests in CI (C2).
 

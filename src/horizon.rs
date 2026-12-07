@@ -188,7 +188,7 @@ impl TileData {
     pub fn into_mesh(self, level: usize) -> Mesh {
         // Where the ring starts and ends, for the shader to cut along.
         let ring = vec![[inner(level), outer(level)]; self.positions.len()];
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, ring)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.flags)

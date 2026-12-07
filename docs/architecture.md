@@ -27,6 +27,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 - **Update systems:** one `add_systems` tuple holds at most 20 systems. `src/lib.rs` is full: add new systems in their own `add_systems(Update, ...)` call.
 - **Two workers editing `lib.rs`, `material.rs` or `blocks.wesl`** conflict easily: say so in your claim file.
 - **Stacked PRs:** a PR based on another feature branch, merged after that branch's PR was merged, never reaches `main`. Always base PRs on `main`.
+- **Chunk and horizon meshes are `RENDER_WORLD` only:** their data is gone from `Assets<Mesh>` after the first frame. Rebuild from blocks; never read a shown mesh back.
 - **Bevy 0.20:** `bevy::ui_widgets::{Button, Activate, ActivateOnPress}` (the old `Button` is a deprecated alias); global `Activate` observers via `app.add_observer`; `MessageReader` and `MessageWriter`; shader imports from `bevy_pbr::render::mesh_view_bindings`.
 - **Fonts:** the default font has no degree sign; write "deg".
 - **Saves:** blocks are saved by name, never by id. Settings go to `settings.txt` (validated and clamped).

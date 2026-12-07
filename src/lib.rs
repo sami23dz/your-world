@@ -37,15 +37,19 @@ pub struct Rules(pub std::sync::Arc<Registry>);
 #[bevy_main]
 pub fn main() {
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Your World".into(),
-                #[cfg(target_os = "android")]
-                mode: WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(TaskPoolPlugin { task_pool_options: stream::thread_pools() })
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Your World".into(),
+                        #[cfg(target_os = "android")]
+                        mode: WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
+                        ..default()
+                    }),
+                    ..default()
+                }),
+        )
         .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
