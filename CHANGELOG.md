@@ -4,7 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
-- Textures: dirt in soil clods with small shadowed stones, stone as uneven chips, bark plates, leaf clusters, sandy ripples, grass blades; grass sides take their soil colour from the dirt block (C2).
+- Undid the stone/wood/leaf/sand/dirt-clod texture pass (PR #14) because it was not the look Sami wants; the new dirt colour and grass fringe stay (C2).
 - Documentation: established multi-worker task coordination, independent review workflow, visual direction, quality standards, Android performance measurement and testing guidance.
 
 - Textures: dirt is a lighter, warmer brown with softer grain; grass blocks show soil with a ragged green fringe on the sides and soil underneath (C2).

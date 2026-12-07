@@ -33,13 +33,8 @@ fn hex(color: u32) -> [f32; 3] {
     [16, 8, 0].map(|shift| ((color >> shift) & 255) as f32)
 }
 
-/// The soil under grass when no block is named "dirt".
+/// The soil under grass; keep it equal to the base dirt color.
 const GRASS_SOIL: u32 = 0x86593a;
-
-/// The color of the block named "dirt", which the sides of grass blocks show.
-fn soil_color(blocks: &[BlockType]) -> u32 {
-    blocks.iter().find(|b| b.name == "dirt").map_or(GRASS_SOIL, |b| b.side)
-}
 
 /// Textures are drawn on a 16 x 16 grid.
 const GRID: u32 = 16;
@@ -57,7 +52,7 @@ fn tone<const N: usize>(tones: [f32; N], x: u32, y: u32, seed: u32, cluster: (u3
 }
 
 /// Color and alpha of one texture pixel. `face`: 0 top, 1 side, 2 bottom.
-fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32) -> ([f32; 3], u8) {
+fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 3], u8) {
     if let Some(pixels) = block.custom.as_ref().and_then(|c| c[face].as_ref()) {
         let at = ((py * TILE + px) * 4) as usize;
         return ([pixels[at] as f32, pixels[at + 1] as f32, pixels[at + 2] as f32], pixels[at + 3]);
@@ -70,70 +65,37 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
     };
     let mut alpha = 255;
     let (color, shade) = match block.pattern {
-        // Grass: a lively lawn with short darker blades. Sides are soil under a ragged green fringe, the bottom is soil.
+        // Grass: a lively lawn on top. Sides are soil under a ragged green fringe, the bottom is soil.
         1 => {
             let lawn = tone([0.84, 0.92, 0.99, 1.05, 1.13], x, y, seed + 3, (1, 2), 0.4);
-            let blade = noise(x, y / 2, seed + 23) > 0.9;
-            let lawn = if blade { lawn * 0.82 } else { lawn };
             // Rows from the top that stay green, 3 to 6 deep, different in each column.
             let fringe = 3 + (noise(x, 0, seed + 41) * 3.9) as u32;
             if face == 0 || (face == 1 && y < fringe) {
-                // The last green row hangs a little darker over the soil.
-                let edge = if face == 1 && y + 1 == fringe { 0.8 } else { 1.0 };
-                (base, lawn * edge)
+                (base, lawn)
             } else {
-                soil(dirt)
+                soil(GRASS_SOIL)
             }
         }
-        // Dirt: soil clods of two to three pixels in close browns, with a few small stones that cast a shadow.
+        // Dirt: soft grainy soil with a few pale pebbles.
         2 => {
-            let (cx, cy) = (x / 2, y / 2);
-            let clod = [0.88, 0.95, 1.0, 1.06, 1.13][(noise(cx, cy, seed + 13) * 4.99) as usize];
-            let grain = 0.97 + noise(x, y, seed + 14) * 0.06;
-            let stone = noise(x / 2, y, seed + 11) > 0.965;
-            let shadow = y > 0 && noise((x + 1) / 2, y - 1, seed + 11) > 0.965 && !stone;
-            if stone {
-                ([168.0, 146.0, 120.0], if x % 2 == 0 { 1.0 } else { 0.9 })
+            if noise(x, y, seed + 11) > 0.975 {
+                ([176.0, 150.0, 118.0], 1.0)
             } else {
-                (hex(block.side), clod * grain * if shadow { 0.78 } else { 1.0 })
+                soil(block.side)
             }
         }
-        // Stone: offset chips, lit on the top edge and dark on the bottom, with rare mineral flecks.
+        // Stone: short flat chips of a few close greys.
         3 => {
-            // Chip rows of uneven height; chips of uneven width, shifted per row.
-            let (row, top, height) = match y {
-                0..=3 => (0, 0, 4),
-                4..=6 => (1, 4, 3),
-                7..=11 => (2, 7, 5),
-                _ => (3, 12, 4),
-            };
-            let w = 4 + (noise(1, row, seed + 15) * 4.0) as u32;
-            let shifted = x + (noise(2, row, seed + 16) * 8.0) as u32;
-            let chip = shifted / w + row * 7;
-            let chip_tone = [0.88, 0.95, 1.0, 1.05, 1.1][(noise(chip, row, seed + 17) * 4.99) as usize];
-            let edge = if y == top + height - 1 {
-                0.88
-            } else if y == top {
-                1.05
-            } else if shifted % w == w - 1 {
-                0.92
-            } else {
-                1.0
-            };
-            let fleck = noise(x, y, seed + 18) > 0.975;
-            if fleck {
-                ([150.0, 138.0, 128.0], 1.0)
-            } else {
-                (base, chip_tone * edge * (0.98 + noise(x, y, seed + 19) * 0.04))
-            }
+            let shade = tone([0.86, 0.94, 1.0, 1.0, 1.07], x, y, seed + 17, (4, 1), 0.75);
+            let crack = noise(x / 3, y, seed + 18) > 0.92;
+            (base, if crack { 0.8 } else { shade })
         }
-        // Wood: upright bark plates split by dark grooves; rings on the cut ends.
+        // Wood: broken upright bark; rings on the cut ends.
         4 => {
             if face == 1 {
-                let plate = (x + (noise(0, y / 6, seed) * 2.0) as u32) % 4;
-                let groove = if plate == 0 { 0.72 } else if plate == 3 { 0.9 } else { 1.0 };
-                let chip = tone([0.88, 0.97, 1.0, 1.08], x / 2, y, seed + 19, (1, 3), 0.6);
-                (base, groove * chip)
+                let strip = [0.76, 1.0, 1.1, 0.9][((x + (noise(0, y / 5, seed) * 1.6) as u32) % 4) as usize];
+                let chip = tone([0.84, 0.95, 1.0, 1.1], x, y, seed + 19, (1, 4), 0.7);
+                (base, strip * chip)
             } else {
                 let ring = (x as i32 * 2 - 15).abs().max((y as i32 * 2 - 15).abs());
                 let grain = 0.96 + noise(x, y, seed) * 0.08;
@@ -144,24 +106,22 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
                 }
             }
         }
-        // Leaves: small clusters of leaves; each lit on its top left and dark underneath, with small gaps.
+        // Leaves: many small leaves, lit and shaded, with small gaps.
         5 => {
-            let cluster = noise(x / 2, y / 2, seed + 29);
-            let v = noise(x, y, seed + 31) * 0.45 + cluster * 0.55;
+            let v = noise(x, y, seed + 31) * 0.65 + noise(x / 2, y / 2, seed + 29) * 0.35;
             if v < 0.29 {
                 alpha = 0;
             }
-            let lit = if x % 2 == 0 && y % 2 == 0 { 0.12 } else if x % 2 == 1 && y % 2 == 1 { -0.1 } else { 0.0 };
             let shade = if v < 0.42 {
                 0.68
             } else if v < 0.55 {
                 0.86
             } else if v < 0.68 {
-                1.0
+                1.02
             } else {
-                1.16
+                1.22
             };
-            (base, shade + lit)
+            (base, shade)
         }
         // Water: short bright and dark ripples.
         6 => {
@@ -171,12 +131,7 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
         // Snow: soft white drifts with faint blue shadows.
         7 => (base, tone([0.9, 0.95, 1.0, 1.0, 1.04], x, y, seed + 7, (3, 2), 0.5)),
         // Sand and anything else: fine even grain.
-        // Sand: fine grain over faint diagonal ripples, with a few dark specks.
-        _ => {
-            let ripple = 1.0 + 0.03 * (((x + y) / 3) % 2) as f32;
-            let speck = if noise(x, y, seed + 9) > 0.96 { 0.88 } else { 1.0 };
-            (base, tone([0.93, 0.98, 1.0, 1.03, 1.06], x, y, seed, (2, 1), 0.2) * ripple * speck)
-        }
+        _ => (base, tone([0.91, 0.97, 1.0, 1.03, 1.07], x, y, seed, (2, 1), 0.2)),
     };
     (color.map(|c| (c * shade).min(255.0)), alpha)
 }
@@ -184,13 +139,12 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
 /// One row per block, three columns: top, side, bottom.
 pub fn atlas(blocks: &[BlockType]) -> Image {
     let (width, height) = (TILE * 3, TILE * blocks.len().max(1) as u32);
-    let dirt = soil_color(blocks);
     let mut data = vec![255u8; (width * height * 4) as usize];
     for (row, block) in blocks.iter().enumerate() {
         for face in 0..3 {
             for y in 0..TILE {
                 for x in 0..TILE {
-                    let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32, dirt);
+                    let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32);
                     let at = (((row as u32 * TILE + y) * width + face as u32 * TILE + x) * 4) as usize;
                     data[at..at + 4].copy_from_slice(&[color[0] as u8, color[1] as u8, color[2] as u8, alpha]);
                 }
@@ -228,14 +182,13 @@ const FACES: [([i32; 3], u32, f32, [[f32; 3]; 4]); 6] = [
 /// Layer = block * 3 + face. A second set follows with the holes filled in.
 pub fn layers(blocks: &[BlockType]) -> Image {
     let count = blocks.len().max(1) * 6;
-    let dirt = soil_color(blocks);
     let mut data = Vec::with_capacity(count * (TILE * TILE * 4) as usize);
     for solid in [false, true] {
         for (row, block) in blocks.iter().enumerate() {
             for face in 0..3 {
                 for y in 0..TILE {
                     for x in 0..TILE {
-                        let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32, dirt);
+                        let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32);
                         // A hole becomes deep shade inside the leaves.
                         let dim = if solid && alpha == 0 { 0.55 } else { 1.0 };
                         let alpha = if solid && alpha == 0 { 255 } else { alpha };
@@ -589,8 +542,8 @@ mod tests {
         let red: Vec<u8> = (0..TILE * TILE).flat_map(|_| [200, 10, 20, 255]).collect();
         assert!(r.retexture("stone", [None, Some(red), None]));
         let stone = &r.blocks[r.id("stone") as usize - 1];
-        assert_eq!(pixel(stone, 1, 3, 4, 0, GRASS_SOIL), ([200.0, 10.0, 20.0], 255));
-        assert_ne!(pixel(stone, 0, 3, 4, 0, GRASS_SOIL).0, [200.0, 10.0, 20.0]);
+        assert_eq!(pixel(stone, 1, 3, 4, 0), ([200.0, 10.0, 20.0], 255));
+        assert_ne!(pixel(stone, 0, 3, 4, 0).0, [200.0, 10.0, 20.0]);
         assert!(!r.retexture("nothing", [None, None, None]));
     }
 
@@ -598,7 +551,7 @@ mod tests {
     fn only_leaves_have_holes() {
         for block in crate::mods::base_mod().unwrap().blocks {
             let holes = (0..TILE * TILE)
-                .filter(|i| pixel(&block, 1, i % TILE, i / TILE, 13, GRASS_SOIL).1 == 0)
+                .filter(|i| pixel(&block, 1, i % TILE, i / TILE, 13).1 == 0)
                 .count();
             let share = holes as f32 / (TILE * TILE) as f32;
             if block.pattern == LEAVES {
