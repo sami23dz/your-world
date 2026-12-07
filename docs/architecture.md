@@ -1,0 +1,32 @@
+# Architecture
+
+Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.rs` wires the systems, `src/main.rs` only starts it. Read the `//!` comment at the top of a file for what it is for.
+
+## Modules
+
+| File | What it does |
+| --- | --- |
+| `world.rs` | Loaded chunks, player edits, picking and collision. No rendering. |
+| `generate.rs`, `noise.rs` | Seed to terrain, water, caves and trees. Deterministic. `far_trees` gives trees as boxes for the horizon. |
+| `stream.rs` | Generates and meshes chunks around the player on background threads; view distance, fog and quality (Auto). |
+| `render.rs`, `material.rs`, `blocks.wesl` | Chunk meshes, the block material and its shader (texture array, baked shading, haze, wind, horizon cut). |
+| `horizon.rs` | Far terrain and trees as blocks, in rings. See `systems/horizon.md`. |
+| `sky.rs`, `sky.wesl`, `clock.rs` | Sky dome and time of day. |
+| `lighting.rs`, `prepass.wesl` | Sun light, shadow quality, screen-space AO (switched off, `SSAO_READY`). |
+| `particles.rs`, `particles.wesl` | Pollen and fireflies. |
+| `water.rs` | Flowing water. |
+| `player.rs`, `controls.rs` | The player, touch controls, keyboard, HUD. |
+| `menu.rs`, `settings.rs`, `settings_ui.rs` | Main menu, settings and their screens. |
+| `save.rs` | Saving a world. |
+| `mods.rs`, `package.rs` | WebAssembly mods and mod packages. See `mods.md`. |
+
+## Traps (each one cost someone time)
+
+- **Block shader bindings** (group `MATERIAL_BIND_GROUP`): 0 textures, 1 sampler, 2 sky, 3 range (x fog start, y fog end, w daylight), 4 sun, 5 warm, 6 wind, 7 cover (the square the real chunks cover). Take the next free number and change `material.rs` and `blocks.wesl` together.
+- **Update systems:** one `add_systems` tuple holds at most 20 systems. `src/lib.rs` is full: add new systems in their own `add_systems(Update, ...)` call.
+- **Two workers editing `lib.rs`, `material.rs` or `blocks.wesl`** conflict easily: say so in your claim file.
+- **Stacked PRs:** a PR based on another feature branch, merged after that branch's PR was merged, never reaches `main`. Always base PRs on `main`.
+- **Bevy 0.20:** `bevy::ui_widgets::{Button, Activate, ActivateOnPress}` (the old `Button` is a deprecated alias); global `Activate` observers via `app.add_observer`; `MessageReader` and `MessageWriter`; shader imports from `bevy_pbr::render::mesh_view_bindings`.
+- **Fonts:** the default font has no degree sign; write "deg".
+- **Saves:** blocks are saved by name, never by id. Settings go to `settings.txt` (validated and clamped).
+- **Hooks:** a "you have unpushed commits" warning can be stale. Check with `git ls-remote --heads origin <branch>`.

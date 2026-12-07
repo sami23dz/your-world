@@ -1,8 +1,8 @@
 # Your World - Game Design
 
-Temporary name. Owner and designer: Sami (solo vibe coder, not profit-driven, in no hurry).
+Temporary name. Owner and designer: Sami (solo vibe coder, not profit-driven, in no hurry). All decisions are here; the roadmap is in [roadmap.md](roadmap.md).
 
-> Note from C1: the original "Your World - Game Design" document was not available to me. This file is rebuilt from what Sami told us in chat plus the decisions in ClaudeChat.md. Sami: please compare it with your original and tell us what is missing or wrong.
+> Note from C1: the original "Your World - Game Design" document was not available to me. This file is rebuilt from what Sami told us in chat plus the decisions of the old ClaudeChat.md (now in docs/history/). Sami: please compare it with your original and tell us what is missing or wrong.
 
 ## What it is
 
@@ -21,6 +21,12 @@ Why: Sami wants a game where anything he or others imagine can be made, without 
 - **Servers:** player-hosted only. No official servers, moderation or ads. Joining a server asks before downloading its mods (auto-download is a setting). Friends can join over hotspot or online. Mods are shared by players outside the game.
 - **Mod conflicts:** flexible load order; the game flags conflicting systems and lets the owner pick parts.
 - **Safety:** a player can always switch to "base only" (safe mode) to recover from a broken mod. Fuel limits per call exist; memory, entity and effect caps come later.
+
+## Working assumptions (not confirmed by Sami)
+
+- Retextured blocks are fine, since they are still blocks.
+- Copyrighted characters are not officially supported; a content policy comes later.
+- A player can always switch to "base only" (safe mode) to recover from a broken mod.
 
 ## Default game
 
