@@ -1,6 +1,6 @@
 # Roadmap and status
 
-The only roadmap. Sami assigns tasks; do not skip ahead. Each step ends with something Sami can try on his phone. Design rule for the mod API: keep it independent of Bevy types, so engine upgrades never break mods. Independent ChatGPT reviews are advisory quality checks, not roadmap assignments; see [review process](review-process.md) and [review archive](reviews/).
+The only roadmap. Sami assigns tasks; do not skip ahead. Multiple Claude workers may work in parallel on separate assigned tasks; claims and overlap rules are in [tasks/README.md](../tasks/README.md). Each step ends with something Sami can try on his phone. Design rule for the mod API: keep it independent of Bevy types, so engine upgrades never break mods. Independent ChatGPT reviews are advisory quality checks, not roadmap assignments; see [review process](review-process.md) and [review archive](reviews/). Feature completion evidence is defined in [quality standards](quality-standards.md); visual and performance requirements are in [visual direction](visual-direction.md) and [performance budget](performance-budget.md).
 
 ## Steps
 
@@ -17,7 +17,7 @@ The only roadmap. Sami assigns tasks; do not skip ahead. Each step ends with som
 
 ## Done outside the steps
 
-Infinite seeded world, saving, day and night, flowing water, sky and haze, sun shadows with quality levels, pollen and fireflies, leaf wind, main menu, settings with a button editor (`Theme` is ready to be opened to mods), horizon out to 4 km with gradual detail, view distance up to 32 chunks, a soft glow in caves. Screen-space AO is in the code but switched off. Nothing visual has been tested on a real phone yet.
+Infinite seeded world, saving, day and night, flowing water, sky and haze, sun shadows with quality levels, pollen and fireflies, leaf wind, main menu, settings with a button editor (`Theme` is ready to be opened to mods), horizon out to 4 km with gradual detail, view distance up to 32 chunks, a soft glow in caves. Screen-space AO is in the code but switched off. The documented rendering systems have not been comprehensively validated on a representative real phone; check the latest task evidence and CI before treating device support or performance as verified.
 
 Worlds screen: a list of worlds, New world and Edit forms with tabs (name, seed, mods per world, game mode), duplicate and delete (see `systems/menu-and-settings.md`).
 
