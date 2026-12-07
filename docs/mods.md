@@ -1,0 +1,34 @@
+# Mods
+
+Code: `src/mods.rs`, `src/package.rs`. Examples: `mods/base`, `mods/examples/ruby-pack`, `mods/rust-template`.
+
+A mod is a **package**: one folder inside `mods` next to the saves (`saves/mods`).
+
+```text
+mymod/
+  mod.toml     id, name, version, description, weight, requires, conflicts, load_after
+  mod.wasm     logic (or mod.wat), optional
+  textures/    16x16 .png named after blocks: stone.png (all faces), grass_top.png, grass_side.png, grass_bottom.png
+  models/      .glb or .gltf, stored for the character step (not drawn yet)
+  sounds/      .ogg .wav .mp3 .flac, stored for the sound step (not played yet)
+```
+
+A texture replaces the look of the block with that name, whether the mod adds the block or another mod did. Use fully opaque pixels, or fully transparent ones for holes (leaves). `mod.toml` is a small TOML subset (`key = "text"`, `key = ["a", "b"]`, `#` comments); unknown keys are ignored. Every field is optional: the id defaults to the folder name. `weight` is `light`, `medium` or `heavy` and is only recorded for now. A loose `.wat` or `.wasm` file in `mods` still works as a package of its own. A full example is in `mods/examples/ruby-pack`.
+
+**Load order.** The base game loads first. The rest go in id order, except that a mod loads after every mod it `requires` or lists in `load_after`. A mod is skipped, with the reason, if a required mod is missing or skipped, if it conflicts with a mod already loaded (the first one in load order wins), if its id is taken, if `mod.toml` or the logic is broken, or if it is turned off. Turn mods off by listing their ids (one per line, `*` for all) in `mods/disabled.txt`, or start with `YW_SAFE=1` to run the base game only. The result is written to `mods-report.txt` next to the saves and the HUD names skipped mods. A bad texture only skips that texture and adds a note.
+
+A mod can export these functions (only `init` is required):
+
+| Export | When | What it can do |
+| --- | --- | --- |
+| `init()` | once at startup | `block(...)` and `setting(...)` |
+| `generate_chunk(cx, cz)` | every new chunk, after the built-in terrain | read and change blocks of that chunk (x and z are 0..16) |
+| `on_break(x, y, z, id) -> i32` | player breaks a block | return non-zero to forbid it |
+| `on_place(x, y, z, id) -> i32` | player places a block | return non-zero to forbid it |
+| `on_tick(ms)` | about 10 times a second | keep state in its own memory, ask for block changes |
+
+Imports from module `game`: `block`, `setting` (init only), `block_id(name)`, `get_block`, `set_block`, `random(x, y, z, salt)`, `seed()`, `log(text)`. Inside `on_break`, `on_place` and `on_tick`, `set_block` asks for a change anywhere in the world (loaded chunks only).
+
+Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. Not reachable by mods yet: items, UI, animations, effects, 3D characters.
+
+A Rust example (ruby ore) is in `mods/rust-template`. See its header for how to build it.

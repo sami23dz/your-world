@@ -1,0 +1,45 @@
+# Changelog
+
+One line per change, newest first. Add yours in the same PR as the change. The full text of the older worker log is in [docs/history/](docs/history/).
+
+## Unreleased
+
+- Repo reorganised: short README, one page per topic in `docs/`, `CLAUDE.md` for workers, `tasks/` for claims, tests in CI (C2).
+
+## 0.16.0
+
+- Horizon detail fades gradually: 11 rings with 2 to 64 block cells (C2).
+
+## 0.15.0
+
+- View distance can be set by hand up to 32 chunks; Auto stays at 8 (C2).
+
+## 0.14.0 and 0.12.0
+
+- Horizon: far voxel terrain and trees built from the generator, with a Horizon setting (C2).
+- Screen-space AO groundwork (switched off); leaf wind time shared with the depth pass.
+
+## 0.13.0
+
+- Mod packages: folders with manifest, textures, assets, load order, conflicts, safe mode (C1).
+
+## 0.11.0
+
+- Settings screen with Video and Controls tabs, button editor, `Theme` (C2).
+- Main menu over a live flyover; pollen by day and fireflies by night.
+
+## 0.10.0
+
+- Main menu (Play, Settings, Quit) with wind in the leaves (C2).
+
+## 0.9.0 and 0.8.0
+
+- Sun shadows with quality levels, empty hotbar; sky dome with sun, moon, stars, clouds and haze.
+
+## 0.7.0
+
+- Saving, day and night, flowing water, wider mod API, Rust mod template (C2).
+
+## 0.6.0 and earlier
+
+- Richer mountains, 16x16 textures, infinite seeded world with biomes, caves, water and trees, touch controls, Wasmtime test mod and Android build.
