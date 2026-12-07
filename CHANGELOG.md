@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Fixed the button editor: -, +, Reset and Done did nothing because the on-screen controls layer blocked taps (C2).
 - Soft warm light in caves: a glow around the player that fades in underground (C2).
 - Repo reorganised: short README, one page per topic in `docs/`, `CLAUDE.md` for workers, `tasks/` for claims, tests in CI (C2).
 

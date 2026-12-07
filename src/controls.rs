@@ -219,7 +219,7 @@ pub fn build_hud(
         commands.entity(entity).despawn();
     }
     let root = commands
-        .spawn((Hud, Node { width: percent(100), height: percent(100), ..default() }))
+        .spawn((Hud, Pickable::IGNORE, Node { width: percent(100), height: percent(100), ..default() }))
         .id();
     let edge = |piece: usize| if editing.0 == Some(piece) { GOLD } else { PARCHMENT };
     commands.entity(root).with_children(|hud| {
