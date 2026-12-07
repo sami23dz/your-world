@@ -1,8 +1,9 @@
 //! The horizon: terrain beyond the loaded chunks, drawn as big blocks.
 //!
-//! Far land is built in rings. Level 0 has 4-block cells, and every level after it
-//! doubles the cell size and the reach, so each ring holds about the same number of
-//! cells (about 12 thousand) however far it is. Cells are columns of the same colors as
+//! Far land is built in rings, and the farther the ring the coarser its cells: 2 blocks
+//! right at the edge of the real chunks, growing by about 1.4 times per ring up to 64
+//! blocks. Each ring reaches 64 cells out, so what you see is about equally sharp on
+//! screen at every distance, and no step in detail is bigger than a third. Cells are columns of the same colors as
 //! the real blocks, trees are boxes that follow the real trees, and the haze fades
 //! everything into the sky, so the real chunks hand over to the horizon without a seam.
 //! Everything comes straight from the seeded generator, so nothing has to be visited
@@ -27,18 +28,20 @@ use crate::settings::{HORIZON_REACH, Settings};
 use crate::sky::SkyDome;
 use crate::stream::Terrain;
 
-pub const LEVELS: usize = 5;
+/// Cell sizes in blocks, one per ring, fine to coarse.
+const SIZES: [i32; 11] = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
+pub const LEVELS: usize = SIZES.len();
 /// Cells along one side of a tile.
 const CELLS: i32 = 32;
 /// Tiles being built at the same time. Chunks keep priority on the shared threads.
-const BUILDING: usize = 2;
+const BUILDING: usize = 3;
 
-/// Size of a cell, in blocks: 4, 8, 16, 32, 64.
+/// Size of a cell, in blocks.
 pub fn cell(level: usize) -> i32 {
-    4 << level
+    SIZES[level]
 }
 
-/// Where a level ends: 256, 512, 1024, 2048, 4096 blocks.
+/// Where a level ends: 128, 192, 256, 384 ... 4096 blocks.
 pub fn outer(level: usize) -> f32 {
     (64 * cell(level)) as f32
 }
@@ -130,7 +133,7 @@ fn sample(g: &Generator, level: usize, x: i32, z: i32) -> Cell {
         return Cell { top: c.water + 1, kind: Kind::Water };
     }
     let mut height = c.height;
-    if level == 0 {
+    if level <= 1 {
         // Near the real chunks, stay at the lowest corner so no cell can poke through them.
         for (dx, dz) in [(0, 0), (s - 1, 0), (0, s - 1), (s - 1, s - 1)] {
             height = height.min(g.column(x + dx, z + dz).height);
@@ -140,8 +143,8 @@ fn sample(g: &Generator, level: usize, x: i32, z: i32) -> Cell {
         Biome::Mountains => (Kind::Mountain, 0),
         _ if c.height <= g.sea + 1 => (Kind::Sand, 0),
         // Trees too small to draw one by one still lift and darken the forest.
-        Biome::Forest if level == 1 => (Kind::Forest, 4),
-        Biome::Forest if level > 1 => (Kind::Forest, 9),
+        Biome::Forest if s > 4 && s <= 8 => (Kind::Forest, 4),
+        Biome::Forest if s > 8 => (Kind::Forest, 9),
         _ => (Kind::Grass, 0),
     };
     Cell { top: height + 1 + canopy, kind }
@@ -260,9 +263,9 @@ pub fn build_tile(g: &Generator, level: usize, tile: IVec2, palette: &Palette) -
         }
     }
     // Trees: the finer the level, the smaller the trees worth drawing one by one.
-    let classes: &[usize] = match level {
-        0 => &[SMALL, HOUSE, TOWER],
-        1 => &[HOUSE, TOWER],
+    let classes: &[usize] = match s {
+        ..=4 => &[SMALL, HOUSE, TOWER],
+        ..=8 => &[HOUSE, TOWER],
         _ => &[TOWER],
     };
     data.tree = true;
@@ -410,7 +413,7 @@ mod tests {
         for level in 1..LEVELS {
             assert_eq!(inner(level), outer(level - 1));
         }
-        for d in [0.0, 1.0, 255.9, 256.0, 700.0, 2047.0, 4095.0] {
+        for d in [0.0, 1.0, 127.9, 128.0, 255.9, 256.0, 700.0, 2047.0, 4095.0] {
             let rings = (0..LEVELS).filter(|&l| d >= inner(l) && d < outer(l)).count();
             assert_eq!(rings, 1, "distance {d}");
         }
@@ -419,14 +422,24 @@ mod tests {
     #[test]
     fn reach_picks_the_levels() {
         assert_eq!(levels_for(0.0), 0);
-        assert_eq!(levels_for(256.0), 1);
-        assert_eq!(levels_for(300.0), 1);
-        assert_eq!(levels_for(1024.0), 3);
+        assert_eq!(levels_for(256.0), 3);
+        assert_eq!(levels_for(300.0), 3);
+        assert_eq!(levels_for(1024.0), 7);
         assert_eq!(levels_for(4096.0), LEVELS);
         // Every setting asks for a whole number of rings.
         for reach in HORIZON_REACH {
             assert!(reach == 0.0 || outer(levels_for(reach) - 1) == reach);
         }
+    }
+
+    #[test]
+    fn detail_changes_gradually_with_distance() {
+        for level in 1..LEVELS {
+            let step = cell(level) as f32 / cell(level - 1) as f32;
+            assert!(step > 1.0 && step <= 1.5, "level {level}: {step}");
+        }
+        assert_eq!(cell(0), 2, "the first ring is only twice as coarse as real blocks");
+        assert_eq!(cell(LEVELS - 1), 64);
     }
 
     #[test]
@@ -452,7 +465,7 @@ mod tests {
     #[test]
     fn a_tile_is_a_valid_mesh() {
         let g = generator();
-        for level in 0..3 {
+        for level in [0, 1, 5] {
             let t = build_tile(&g, level, IVec2::new(0, 0), &palette());
             assert_eq!(t.positions.len(), t.colors.len());
             assert!(t.indices.len() % 3 == 0);
@@ -518,6 +531,18 @@ mod tests {
             let t = build_tile(&g, level, IVec2::new(3, 4), &palette());
             println!("level {level}: {:?}, {} vertices", start.elapsed(), t.positions.len());
         }
+        // How many tiles a full horizon holds around one spot.
+        let eye = Vec2::new(10.0, 10.0);
+        let tiles: usize = (0..LEVELS)
+            .map(|l| {
+                let size = tile_size(l);
+                let r = (outer(l) / size as f32).ceil() as i32 + 1;
+                (-r..=r).flat_map(|z| (-r..=r).map(move |x| IVec2::new(x, z)))
+                    .filter(|&t| { let (n, f) = span(l, t, eye); n < outer(l) && f > inner(l) })
+                    .count()
+            })
+            .sum();
+        println!("tiles in a full horizon: {tiles}");
     }
 
     #[test]
@@ -525,8 +550,8 @@ mod tests {
         let eye = Vec2::new(10.0, 10.0);
         let (near, far) = span(0, IVec2::new(0, 0), eye);
         assert_eq!(near, 0.0);
-        assert!(far > 100.0);
+        assert!(far > tile_size(0) as f32 * 0.9);
         let (near, _) = span(0, IVec2::new(3, 0), eye);
-        assert!((near - (3.0 * 128.0 - 10.0)).abs() < 1e-3);
+        assert!((near - (3.0 * tile_size(0) as f32 - 10.0)).abs() < 1e-3);
     }
 }
