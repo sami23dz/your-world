@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Trunk and leaf textures back to the original look (C2, asked by Sami).
 - Tree textures: warmer, lighter bark with ridges and grooves; leaves in clumps with fewer dark gaps (C2).
 - Repo cleanup 2: removed docs/visual-direction.md and the last review mentions (C2, asked by Sami).
 - Repo cleanup: removed the ChatGPT review role and the extra standards, testing, performance and decision documents; kept the worker rules, claims and design docs (C2).
