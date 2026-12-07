@@ -9,3 +9,5 @@ Textures are 16x16 pixel art painted by code in `src/render.rs` (`pixel`), in a 
 Grass sides show the colour of the block named "dirt" under a ragged green fringe.
 
 Tools: `YW_ATLAS=out.ppm cargo test dump_variants -- --ignored` writes all variants as a picture; `cargo test vertex_count -- --ignored --nocapture` counts vertices.
+
+Wood bark is lit ridges split by thin dark grooves with bright flecks; leaves are 2x2 clumps in four tones with a few gaps (about a tenth of the pixels).

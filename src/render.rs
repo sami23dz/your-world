@@ -104,38 +104,38 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
             let crack = noise(x / 2, y, seed + 18) > 0.93;
             (base, if crack { 0.68 } else { shade })
         }
-        // Wood: dark and light bark streaks running up; rings on the cut ends.
+        // Wood: warm bark ridges running up, split by thin dark grooves; rings on the cut ends.
         4 => {
             if face == 1 {
-                let streak = [0.7, 0.86, 1.0, 1.12, 0.8][(noise(x, 0, seed) * 4.99) as usize];
-                let speck = 0.9 + noise(x, y, seed + 19) * 0.2;
-                let gap = if noise(x, y / 3, seed + 20) > 0.9 { 0.75 } else { 1.0 };
-                (base, streak * speck * gap)
+                let ridge = (x + (noise(0, y / 6, seed) * 3.0) as u32) % 4;
+                let across = [0.74, 1.1, 1.0, 0.9][ridge as usize];
+                let grain = 0.94 + noise(x, y, seed + 19) * 0.12;
+                // Short bright flecks where the bark catches light.
+                let fleck = if noise(x, y / 2, seed + 20) > 0.92 { 1.16 } else { 1.0 };
+                (base, across * grain * fleck * 1.12)
             } else {
                 let ring = (x as i32 * 2 - 15).abs().max((y as i32 * 2 - 15).abs());
                 let grain = 0.94 + noise(x, y, seed) * 0.12;
                 if ring >= 13 {
-                    (hex(block.side), tone([0.8, 0.95, 1.08], x, y, seed, (1, 2), 0.5))
+                    (hex(block.side), tone([0.9, 1.02, 1.14], x, y, seed, (1, 2), 0.5))
                 } else {
-                    (base, grain * if ring % 4 == 3 { 0.78 } else { 1.02 })
+                    (base, grain * if ring % 4 == 3 { 0.8 } else { 1.02 })
                 }
             }
         }
-        // Leaves: many small leaves, lit and shaded, with small gaps.
+        // Leaves: clumps of leaves, each pixel lit or shaded, with a few small gaps.
         5 => {
-            let v = noise(x, y, seed + 31) * 0.65 + noise(x / 2, y / 2, seed + 29) * 0.35;
-            if v < 0.29 {
+            let clump = noise(x / 2, y / 2, seed + 29);
+            let own = noise(x, y, seed + 31);
+            if clump < 0.16 && own < 0.55 {
                 alpha = 0;
             }
-            let shade = if v < 0.42 {
-                0.66
-            } else if v < 0.55 {
-                0.86
-            } else if v < 0.68 {
-                1.04
-            } else {
-                1.26
-            };
+            let mut shade = [0.74, 0.92, 1.08, 1.24][(clump * 3.99) as usize];
+            if own > 0.86 {
+                shade += 0.1;
+            } else if own < 0.14 {
+                shade -= 0.1;
+            }
             (base, shade)
         }
         // Water: short bright and dark ripples.
