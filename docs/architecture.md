@@ -34,3 +34,8 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 - **Fonts:** the default font has no degree sign; write "deg".
 - **Saves:** blocks are saved by name, never by id. Settings go to `settings.txt` (validated and clamped).
 - **Hooks:** a "you have unpushed commits" warning can be stale. Check with `git ls-remote --heads origin <branch>`.
+
+## Independent review documents
+
+- [Review process](review-process.md): how ChatGPT's read-only review role works, what it can and cannot change, and how C agents should handle its findings.
+- [Review findings](reviews/): dated advisory audits. These are not source-of-truth design decisions and do not automatically authorize implementation.
