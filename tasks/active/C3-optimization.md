@@ -2,8 +2,8 @@
 
 - **Owner:** C3 (session started 2026-12-07)
 - **Goal:** the game runs smoother and loads faster on Sami's phone.
-- **Areas / files I will touch:** none right now. Round 2 is waiting for Sami; claim files again before starting it. `src/horizon.rs` is free for C1 (my one-line change is merged).
-- **Branch:** none (round 1 merged in PR #13)
+- **Areas / files I will touch:** `src/world.rs` (inside `Chunk` only; `get`/`set`/`top` stay the same), `docs/architecture.md`, `CHANGELOG.md`
+- **Branch:** `claude/chunk-compression`
 
 ## Plan
 
@@ -22,10 +22,10 @@ Round 2 (saved for later, not started, ask Sami first):
 
 ## Status
 
-- Done: round 1, merged and built into the APK. Kept this claim only so round 2 is not lost (Sami asked).
-- In progress: nothing.
-- Not tested: nothing on a phone. FPS, loading and memory gains not measured.
+- Done: round 1, merged (PR #13). Sami says FPS looks clearly better on his phone (not measured).
+- In progress: item 7, compressed chunk sections (Sami said go).
+- Not tested: nothing yet for item 7.
 
 ## Next steps (so anyone can continue)
 
-- Ask Sami before round 2. Block variants (PR #17) added about 26% terrain vertices, which makes item 6 more worthwhile.
+- Time generate + mesh and count bytes before and after; drop the change if meshing gets much slower.
