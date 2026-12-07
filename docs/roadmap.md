@@ -1,6 +1,6 @@
 # Roadmap and status
 
-The only roadmap. Sami assigns tasks; do not skip ahead. Multiple Claude workers may work in parallel on separate assigned tasks; claims and overlap rules are in [tasks/README.md](../tasks/README.md). Each step ends with something Sami can try on his phone. Design rule for the mod API: keep it independent of Bevy types, so engine upgrades never break mods. The intended look is in [visual direction](visual-direction.md).
+The only roadmap. Sami assigns tasks; do not skip ahead. Multiple Claude workers may work in parallel on separate assigned tasks; claims and overlap rules are in [tasks/README.md](../tasks/README.md). Each step ends with something Sami can try on his phone. Design rule for the mod API: keep it independent of Bevy types, so engine upgrades never break mods.
 
 ## Steps
 

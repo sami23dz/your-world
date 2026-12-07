@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Repo cleanup 2: removed docs/visual-direction.md and the last review mentions (C2, asked by Sami).
 - Repo cleanup: removed the ChatGPT review role and the extra standards, testing, performance and decision documents; kept the worker rules, claims and design docs (C2).
 - Block textures repainted in a classic pixel look, and every block shows one of 8 variants (4 paintings, turned or mirrored) chosen from its position, so ground no longer repeats; +26% terrain vertices (C2).
 - Undid the stone/wood/leaf/sand/dirt-clod texture pass (PR #14) because it was not the look Sami wants; the new dirt colour and grass fringe stay (C2).

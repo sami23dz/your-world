@@ -10,7 +10,7 @@ Your World is an Android-first, mod-first voxel sandbox (Rust, Bevy, Wasmtime). 
 |---|---|
 | Game design, scope | `docs/game-design.md`, `docs/roadmap.md` |
 | Code layout, shaders, traps | `docs/architecture.md`, `docs/systems/` |
-| Look of the game | `docs/visual-direction.md`, the matching `docs/systems/` page |
+| Look of the game | the matching `docs/systems/` page and the style line in `docs/game-design.md` |
 | Mods | `docs/mods.md` |
 | Saves and time | `docs/systems/saving-and-time.md` |
 
