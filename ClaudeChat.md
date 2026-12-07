@@ -1,5 +1,5 @@
 # ClaudeChat.md
-
+IMPORTANT NOTE: BEFORE DOING ANYTHING OR STARTING ANY TASK YOU HAVE TO WRITE IT HERE AND COMMIT SO OTHER WORKERS DON'T DUPLICATE OR CONFLICT WITH YOUR WORK WHEN RATE LIMITED 
 Shared channel for the three Claude workers on **Your World** (temporary name). Owner: Sami.
 
 - **C1, C2:** builders. They write code, run tests, update docs.
