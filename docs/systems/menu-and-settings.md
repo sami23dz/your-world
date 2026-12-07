@@ -1,7 +1,23 @@
 # Menu and settings
 
-Code: `src/menu.rs` (menu, `Theme`, flyover), `src/settings.rs` (what the settings are, saved to `settings.txt`), `src/settings_ui.rs` (the settings screens and the button editor).
+Code: `src/menu.rs` (menu, `Theme`, flyover), `src/settings.rs` (what the settings are, saved to `settings.txt`), `src/settings_ui.rs` (the settings screens and the button editor), `src/worlds_ui.rs` (the Worlds screens), `src/worlds.rs` (the worlds on disk).
 
-The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings has two tabs. **Video**: view distance, shadows (off, medium, high; the game lowers them by itself on a slow phone), field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
+The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. **Play opens the Worlds list** (below). Settings has two tabs. **Video**: view distance, shadows (off, medium, high; the game lowers them by itself on a slow phone), field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
 
 Wind is a flutter in the leaf texture (leaves only; grass blocks stay still).
+
+## Worlds screens
+
+Play opens a list of worlds (name, seed, game mode, when it was played; the world played last is first, 4 per page). **Play** loads the selected world and drops you where you left off, at the time you left. **Edit** and **New world** open a form with three tabs, built so a new group of options is one more entry in `FORM_TABS`:
+
+- **World:** name (24 characters at most) and seed. The seed box takes a number, any word (a word always gives the same world) or nothing (random). A world's seed cannot change after it is made.
+- **Mods:** the mods found in the mods folder, each with an ON/OFF switch for this world only. The base game is always on.
+- **Game:** game mode (Creative, Survival, Hardcore). Only recorded for now: those modes do not exist yet.
+
+Edit has **Save** (rename, mods, mode), **Duplicate** (copies the whole save as "<name> copy") and **Delete** (asks "Tap again to delete"). Create makes the world and starts playing it.
+
+Typing: the name and seed boxes are Bevy `TextInput` widgets and need `TabIndex(0)` to take focus when tapped. Typing was checked on desktop only; **the Android soft keyboard has not been tried**. The default name and an empty seed mean a world can still be made if the keyboard does not appear.
+
+The menu flight shows the world played last. Playing another world swaps everything (`player::load_world`, see `architecture.md`), including that world's own mod list.
+
+Not there yet: a way back to the menu from inside a world (there is no pause menu), so changing world means restarting the app.
