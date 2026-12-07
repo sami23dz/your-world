@@ -34,7 +34,7 @@ Why: Sami wants a game where anything he or others imagine can be made, without 
 - First and third person. Modes: survival (crafting, health, hunger), creative, hardcore. Floating blocks (no block physics) for now.
 - Day is 10 minutes by default (a mod can change it). Planned: seasons, weather, 365-day years, no aging by default (mods can add aging and size changes).
 - Death: respawn, keeping or losing items by setting (mods can change it).
-- Block changes persist; water flows; caves should be softly lit later.
+- Block changes persist; water flows; caves have a soft warm player-following glow. Cave-mouth light spread, torches and other local light sources remain future work.
 - Biomes: plains, big-tree forests (trees from tiny to house-sized to tower-sized), mountains with cliffs, caves and snow, oceans, lakes. Later: snow and desert (a huge golden desert). Clear biome borders.
 - Later: zombies, skeleton archers and fighters, maybe elves and mythical creatures; fantasy medieval villages of all sizes (some walled) with shops, a town hall, guards and residents who turn hostile if attacked; random structures.
 - UI: carefully designed to match the vibe (circles, a square menu button top right), no generic controls. Mods can add, remove and redesign UI.
