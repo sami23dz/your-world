@@ -6,7 +6,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 
 | File | What it does |
 | --- | --- |
-| `world.rs` | Loaded chunks, player edits, picking and collision. No rendering. |
+| `world.rs` | Loaded chunks (stored as 16-block sections with a palette; use `get`/`set`), player edits, picking and collision. No rendering. |
 | `generate.rs`, `noise.rs` | Seed to terrain, water, caves and trees. Deterministic. `far_trees` gives trees as boxes for the horizon. |
 | `stream.rs` | Generates and meshes chunks around the player on background threads; view distance, fog and quality (Auto). |
 | `render.rs`, `material.rs`, `blocks.wesl` | Chunk meshes, the block material and its shader (texture array, baked shading, haze, wind, horizon cut). |
