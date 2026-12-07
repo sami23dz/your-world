@@ -98,6 +98,7 @@ pub fn setup(
             sun: clock.sun_uniform(),
             warm: clock.warm_uniform(),
             cover: Vec4::ZERO,
+            lamp: crate::cave_light::lamp(0.0),
             wind: Vec4::ZERO,
             kind,
         }));
