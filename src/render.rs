@@ -33,6 +33,9 @@ fn hex(color: u32) -> [f32; 3] {
     [16, 8, 0].map(|shift| ((color >> shift) & 255) as f32)
 }
 
+/// The soil under grass; keep it equal to the base dirt color.
+const GRASS_SOIL: u32 = 0x86593a;
+
 /// Textures are drawn on a 16 x 16 grid.
 const GRID: u32 = 16;
 
@@ -57,20 +60,26 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 
     let (x, y) = (px * GRID / TILE, py * GRID / TILE);
     let base = hex([block.top, block.side, block.bottom][face]);
     let soil = |color: u32| {
-        let shade = tone([0.74, 0.86, 0.97, 1.0, 1.08, 1.2], x, y, 71, (2, 2), 0.35);
+        let shade = tone([0.86, 0.93, 0.99, 1.04, 1.1, 1.17], x, y, 71, (2, 2), 0.35);
         (hex(color), shade)
     };
     let mut alpha = 255;
     let (color, shade) = match block.pattern {
-        // Grass: a lively lawn on every face (top, sides and bottom).
+        // Grass: a lively lawn on top. Sides are soil under a ragged green fringe, the bottom is soil.
         1 => {
-            let lawn = tone([0.82, 0.91, 0.98, 1.04, 1.13], x, y, seed + 3, (1, 2), 0.4);
-            (base, lawn)
+            let lawn = tone([0.84, 0.92, 0.99, 1.05, 1.13], x, y, seed + 3, (1, 2), 0.4);
+            // Rows from the top that stay green, 3 to 6 deep, different in each column.
+            let fringe = 3 + (noise(x, 0, seed + 41) * 3.9) as u32;
+            if face == 0 || (face == 1 && y < fringe) {
+                (base, lawn)
+            } else {
+                soil(GRASS_SOIL)
+            }
         }
-        // Dirt: grainy soil with a few pale pebbles.
+        // Dirt: soft grainy soil with a few pale pebbles.
         2 => {
-            if noise(x, y, seed + 11) > 0.955 {
-                ([150.0, 138.0, 124.0], 1.0)
+            if noise(x, y, seed + 11) > 0.975 {
+                ([176.0, 150.0, 118.0], 1.0)
             } else {
                 soil(block.side)
             }
@@ -551,5 +560,20 @@ mod tests {
                 assert_eq!(holes, 0, "{}", block.name);
             }
         }
+    }
+
+    /// Writes the atlas as a PPM for a look: `YW_ATLAS=/path cargo test dump_atlas -- --ignored`.
+    #[test]
+    #[ignore]
+    fn dump_atlas() {
+        let blocks = crate::mods::base_mod().unwrap().blocks;
+        let image = atlas(&blocks);
+        let (w, h) = (image.width(), image.height());
+        let data = image.data.unwrap();
+        let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+        for px in data.chunks(4) {
+            out.extend(&px[..3]);
+        }
+        std::fs::write(std::env::var("YW_ATLAS").unwrap(), out).unwrap();
     }
 }

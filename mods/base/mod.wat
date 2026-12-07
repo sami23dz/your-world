@@ -30,7 +30,7 @@
   (func (export "init")
     (drop (call $block (i32.const 0) (i32.const 5)
       (i32.const 0x5a9f3f) (i32.const 0x5a9f3f) (i32.const 0x5a9f3f) (i32.const 1)))
-    (call $one (i32.const 8) (i32.const 4) (i32.const 0x6b4a2f) (i32.const 2))
+    (call $one (i32.const 8) (i32.const 4) (i32.const 0x86593a) (i32.const 2))
     (call $one (i32.const 16) (i32.const 5) (i32.const 0x909193) (i32.const 3))
     (drop (call $block (i32.const 24) (i32.const 4)
       (i32.const 0xc79a5b) (i32.const 0x7a5230) (i32.const 0xc79a5b) (i32.const 4)))
