@@ -9,13 +9,13 @@ use bevy::{
     ui_widgets::{Activate, ActivateOnPress, Button},
 };
 
-use crate::clock::Clock;
-use crate::controls::{Editing, Intent};
-use crate::player::{Player, Status};
+use crate::controls::Editing;
+use crate::player::Player;
 use crate::save::PlayerState;
 use crate::settings::{Settings, Tab};
 use crate::settings_ui;
 use crate::stream::Terrain;
+use crate::worlds_ui::{self, WorldsUi};
 use crate::world::HEIGHT;
 
 /// The time of day the menu starts at: a bright morning, whatever time the world was left at.
@@ -54,10 +54,15 @@ impl Default for Theme {
     }
 }
 
-#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Screen {
+    #[default]
     Menu,
     Settings,
+    /// The list of worlds, opened by Play.
+    Worlds,
+    NewWorld,
+    EditWorld,
     /// Moving and resizing the touch controls, over the live flyover.
     EditHud,
     Playing,
@@ -76,11 +81,10 @@ pub fn hud_visible(screen: Res<Screen>) -> bool {
     matches!(*screen, Screen::Playing | Screen::EditHud)
 }
 
-/// Where Play drops the player, and the time of day the world was left at.
+/// Where the menu's flight circles: where the player was left.
 #[derive(Resource, Clone, Copy)]
 pub struct Home {
     pub player: PlayerState,
-    pub time: f32,
 }
 
 #[derive(Component)]
@@ -195,12 +199,13 @@ pub fn show(
     settings: Res<Settings>,
     theme: Res<Theme>,
     old: Query<Entity, With<MenuUi>>,
-    mut shown: Local<Option<(Screen, Tab)>>,
+    worlds: Res<WorldsUi>,
+    mut shown: Local<Option<(Screen, Tab, u32)>>,
 ) {
-    if *shown == Some((*screen, tab.0)) {
+    if *shown == Some((*screen, tab.0, worlds.rev)) {
         return;
     }
-    *shown = Some((*screen, tab.0));
+    *shown = Some((*screen, tab.0, worlds.rev));
     for entity in &old {
         commands.entity(entity).despawn();
     }
@@ -208,6 +213,8 @@ pub fn show(
         Screen::Menu => spawn_main(&mut commands, &theme),
         Screen::Settings => settings_ui::spawn_settings(&mut commands, &theme, tab.0, &settings),
         Screen::EditHud => settings_ui::spawn_editor(&mut commands, &theme),
+        Screen::Worlds => worlds_ui::spawn_list(&mut commands, &theme, &worlds),
+        Screen::NewWorld | Screen::EditWorld => worlds_ui::spawn_form(&mut commands, &theme, &worlds),
         Screen::Playing => {}
     }
 }
@@ -246,22 +253,14 @@ pub fn activate(
     choices: Query<&Choice>,
     mut screen: ResMut<Screen>,
     mut exit: MessageWriter<AppExit>,
-    home: Res<Home>,
-    mut clock: ResMut<Clock>,
-    mut intent: ResMut<Intent>,
+    mut worlds: ResMut<WorldsUi>,
     mut editing: ResMut<Editing>,
-    mut player: Single<&mut Player>,
-    mut status: Single<&mut Visibility, With<Status>>,
 ) {
     let Ok(choice) = choices.get(event.entity) else { return };
     match choice {
         Choice::Play => {
-            // The game goes on where it was left, at the time it was left.
-            player.restore(home.player);
-            *clock = Clock::new(home.time, clock.day_length);
-            *intent = Intent::default();
-            **status = Visibility::Inherited;
-            *screen = Screen::Playing;
+            worlds.open_list(None);
+            *screen = Screen::Worlds;
         }
         Choice::Settings => *screen = Screen::Settings,
         Choice::Back => {
@@ -315,6 +314,7 @@ pub fn drift(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::Clock;
 
     #[test]
     fn the_camera_circles_its_home() {

@@ -18,6 +18,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 | `cave_light.rs` | Soft glow around the player underground. See `systems/cave-light.md`. |
 | `player.rs`, `controls.rs` | The player, touch controls, keyboard, HUD. |
 | `menu.rs`, `settings.rs`, `settings_ui.rs` | Main menu, settings and their screens. |
+| `worlds.rs`, `worlds_ui.rs` | The worlds on disk (list, create, rename, duplicate, delete, per-world mod list) and their screens. |
 | `save.rs` | Saving a world. |
 | `mods.rs`, `package.rs` | WebAssembly mods and mod packages. See `mods.md`. |
 
@@ -28,6 +29,8 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 - **Two workers editing `lib.rs`, `material.rs` or `blocks.wesl`** conflict easily: say so in your claim file.
 - **Stacked PRs:** a PR based on another feature branch, merged after that branch's PR was merged, never reaches `main`. Always base PRs on `main`.
 - **Bevy 0.20:** `bevy::ui_widgets::{Button, Activate, ActivateOnPress}` (the old `Button` is a deprecated alias); global `Activate` observers via `app.add_observer`; `MessageReader` and `MessageWriter`; shader imports from `bevy_pbr::render::mesh_view_bindings`.
+- **Worlds:** `player::load_world` builds everything that belongs to a world (mods, atlas, terrain, horizon, clock, save slot). It runs at startup and whenever `PendingWorld` is set. A new world-owned resource must be (re)inserted there, and anything it spawned must be removed there (see `Terrain::despawn_all`).
+- **Text boxes:** a `TextInput` only takes focus on tap if it also has `TabIndex(0)`.
 - **Fonts:** the default font has no degree sign; write "deg".
 - **Saves:** blocks are saved by name, never by id. Settings go to `settings.txt` (validated and clamped).
 - **Hooks:** a "you have unpushed commits" warning can be stale. Check with `git ls-remote --heads origin <branch>`.
