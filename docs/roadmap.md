@@ -1,6 +1,6 @@
 # Roadmap and status
 
-The only roadmap. Sami assigns tasks; do not skip ahead. Each step ends with something Sami can try on his phone. Design rule for the mod API: keep it independent of Bevy types, so engine upgrades never break mods.
+The only roadmap. Sami assigns tasks; do not skip ahead. Each step ends with something Sami can try on his phone. Design rule for the mod API: keep it independent of Bevy types, so engine upgrades never break mods. Independent ChatGPT reviews are advisory quality checks, not roadmap assignments; see [review process](review-process.md) and [review archive](reviews/).
 
 ## Steps
 
