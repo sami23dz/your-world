@@ -16,7 +16,7 @@ use crate::material::{BlockMaterial, Kind};
 use crate::menu::{Home, MENU_TIME, Screen};
 use crate::stream::{START_VIEW, Terrain, fog_range};
 use crate::world::{CROUCH_HEIGHT, STAND_HEIGHT, World, chunk_of};
-use crate::{Blocks, Rules, generate::Generator, mods, render, save};
+use crate::{Blocks, Rules, generate::Generator, mods, package, render, save};
 
 const REACH: f32 = 6.0;
 const REPEAT: f32 = 0.25;
@@ -53,9 +53,11 @@ pub fn setup(
         commands.spawn(Text::new(format!("Base mod FAILED: {error:?}")));
         mods::Registry::default()
     });
-    // Extra mods: any .wat or .wasm file in the "mods" folder next to the saves.
+    // Extra mods: packages (folders) or loose .wat/.wasm files in the "mods" folder next to the saves.
     let folder = save::folder();
-    mods::load_folder(&mut registry, &folder.join("mods"));
+    let safe = std::env::var("YW_SAFE").is_ok_and(|v| v == "1");
+    package::load_all(&mut registry, &folder.join("mods"), safe);
+    let _ = std::fs::write(folder.join("mods-report.txt"), registry.report_text());
 
     // The world continues where it was left. YW_SEED picks (or starts) a world by seed.
     let wanted: Option<u64> = std::env::var("YW_SEED").ok().and_then(|s| s.parse().ok());
@@ -150,6 +152,7 @@ pub fn show_status(
     diagnostics: Res<DiagnosticsStore>,
     terrain: Res<Terrain>,
     quality: Res<crate::lighting::Quality>,
+    rules: Res<Rules>,
     player: Single<&Player>,
     mut text: Single<&mut Text, With<Status>>,
 ) {
@@ -164,8 +167,14 @@ pub fn show_status(
         .unwrap_or(0.0);
     let p = player.feet.floor().as_ivec3();
     let column = terrain.generator.column(p.x, p.z);
+    let skipped: Vec<_> = rules.0.report.iter().filter(|r| r.skipped.is_some()).map(|r| r.id.as_str()).collect();
+    let mods = if skipped.is_empty() {
+        String::new()
+    } else {
+        format!("\nMods skipped: {} (see mods-report.txt)", skipped.join(", "))
+    };
     text.0 = format!(
-        "Seed {}   FPS {fps:.0}   View {}   Shadows {}\n{} {} {}   {:?}",
+        "Seed {}   FPS {fps:.0}   View {}   Shadows {}\n{} {} {}   {:?}{mods}",
         terrain.generator.seed,
         terrain.view,
         quality.name(),

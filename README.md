@@ -4,7 +4,7 @@ A **mod-first game platform**. The base game is an empty void; the cube world yo
 
 Design and decisions: [docs/game-design.md](docs/game-design.md). Roadmap and worker notes: [PLAN.md](PLAN.md) and [ClaudeChat.md](ClaudeChat.md).
 
-**Today:** infinite seeded world (plains, big-tree forests, mountains with cliffs, caves and snow, oceans, lakes) with saving, a day and night cycle, flowing water, sky, haze and sun shadows (quality levels), floating pollen and fireflies, and a mod API for blocks, settings and world generation. Blocks and world settings come from `mods/base.wat`. Items, UI, animations, effects and 3D characters are not there yet.
+**Today:** infinite seeded world (plains, big-tree forests, mountains with cliffs, caves and snow, oceans, lakes) with saving, a day and night cycle, flowing water, sky, haze and sun shadows (quality levels), floating pollen and fireflies, and a mod API for blocks, settings and world generation. Blocks and world settings come from `mods/base/`. Items, UI, animations, effects and 3D characters are not there yet.
 
 `android/test.keystore` is a public **test-only** signing key. Never use it for a real release.
 Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-9 (the 9 hotbar slots are empty until inventory exists).
@@ -35,7 +35,22 @@ A full day lasts 600 seconds by default. A mod changes it with `setting("day_len
 
 ## Mods
 
-Put `.wat` or `.wasm` files in a `mods` folder next to the saves (`saves/mods`). They load after the base mod, in file name order, and a mod that fails to load is skipped with a warning. A mod can export these functions (only `init` is required):
+A mod is a **package**: one folder inside `mods` next to the saves (`saves/mods`).
+
+```text
+mymod/
+  mod.toml     id, name, version, description, weight, requires, conflicts, load_after
+  mod.wasm     logic (or mod.wat), optional
+  textures/    16x16 .png named after blocks: stone.png (all faces), grass_top.png, grass_side.png, grass_bottom.png
+  models/      .glb or .gltf, stored for the character step (not drawn yet)
+  sounds/      .ogg .wav .mp3 .flac, stored for the sound step (not played yet)
+```
+
+A texture replaces the look of the block with that name, whether the mod adds the block or another mod did. Use fully opaque pixels, or fully transparent ones for holes (leaves). `mod.toml` is a small TOML subset (`key = "text"`, `key = ["a", "b"]`, `#` comments); unknown keys are ignored. Every field is optional: the id defaults to the folder name. `weight` is `light`, `medium` or `heavy` and is only recorded for now. A loose `.wat` or `.wasm` file in `mods` still works as a package of its own. A full example is in `mods/examples/ruby-pack`.
+
+**Load order.** The base game loads first. The rest go in id order, except that a mod loads after every mod it `requires` or lists in `load_after`. A mod is skipped, with the reason, if a required mod is missing or skipped, if it conflicts with a mod already loaded (the first one in load order wins), if its id is taken, if `mod.toml` or the logic is broken, or if it is turned off. Turn mods off by listing their ids (one per line, `*` for all) in `mods/disabled.txt`, or start with `YW_SAFE=1` to run the base game only. The result is written to `mods-report.txt` next to the saves and the HUD names skipped mods. A bad texture only skips that texture and adds a note.
+
+A mod can export these functions (only `init` is required):
 
 | Export | When | What it can do |
 | --- | --- | --- |

@@ -1,6 +1,7 @@
 pub mod clock;
 pub mod generate;
 pub mod mods;
+pub mod package;
 pub mod noise;
 pub mod save;
 pub mod water;
