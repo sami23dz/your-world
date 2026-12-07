@@ -17,7 +17,7 @@ Rust, Bevy 0.20.1, Wasmtime 51.0.1 for mods (WebAssembly). Android first, PC lat
 | For | Read |
 | --- | --- |
 | Working on the repo (every Claude/C-agent session starts here) | [CLAUDE.md](CLAUDE.md) |
-| Independent ChatGPT review role, process and findings | [docs/review-process.md](docs/review-process.md) |
+| Independent ChatGPT review role, process and findings | [docs/review-process.md](docs/review-process.md) |\n| Parallel worker claims and coordination | [tasks/README.md](tasks/README.md) |\n| Visual target | [docs/visual-direction.md](docs/visual-direction.md) |\n| Feature completion criteria | [docs/quality-standards.md](docs/quality-standards.md) |\n| Android performance measurement | [docs/performance-budget.md](docs/performance-budget.md) |\n| Verification and regression tests | [docs/testing-strategy.md](docs/testing-strategy.md) |\n| Accepted architectural decisions | [docs/decisions/](docs/decisions/) |
 | What the game is and what was decided | [docs/game-design.md](docs/game-design.md) |
 | What is done, what is next | [docs/roadmap.md](docs/roadmap.md) |
 | How the code is laid out | [docs/architecture.md](docs/architecture.md) |
