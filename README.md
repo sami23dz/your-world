@@ -18,7 +18,6 @@ Rust, Bevy 0.20.1, Wasmtime 51.0.1 for mods (WebAssembly). Android first, PC lat
 | --- | --- |
 | Working on the repo (every Claude/C-agent session starts here) | [CLAUDE.md](CLAUDE.md) |
 | Parallel worker claims and coordination | [tasks/README.md](tasks/README.md) |
-| Visual target | [docs/visual-direction.md](docs/visual-direction.md) |
 | What the game is and what was decided | [docs/game-design.md](docs/game-design.md) |
 | What is done, what is next | [docs/roadmap.md](docs/roadmap.md) |
 | How the code is laid out | [docs/architecture.md](docs/architecture.md) |
