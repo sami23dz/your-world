@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Performance: chunks are stored compressed, using much less memory (C3).
 - Performance: chunks build on more cores, water redraws off the main thread, meshes are no longer kept twice in memory, optimized release build (C3).
 - Trunk and leaf textures back to the original look (C2, asked by Sami).
 - Tree textures: warmer, lighter bark with ridges and grooves; leaves in clumps with fewer dark gaps (C2).

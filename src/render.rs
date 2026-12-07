@@ -370,8 +370,36 @@ impl Face {
     }
 }
 
+/// How far past the chunk a face looks: a leaf in front, then that leaf's neighbours.
+const BORDER: i32 = 2;
+const SIDE: i32 = CHUNK + BORDER * 2;
+
+/// A flat, unpacked copy of the chunk being meshed and a rim around it. The mesher reads
+/// each block many times, and this is much quicker than unpacking it every time.
+struct Cells(Vec<u8>);
+
+impl Cells {
+    fn new(area: &Area) -> Self {
+        let rows = -BORDER..area.chunks[4].top + BORDER;
+        let mut ids = Vec::with_capacity((SIDE * SIDE) as usize * rows.len());
+        for y in rows {
+            for z in -BORDER..CHUNK + BORDER {
+                for x in -BORDER..CHUNK + BORDER {
+                    ids.push(area.get(IVec3::new(x, y, z)));
+                }
+            }
+        }
+        Cells(ids)
+    }
+
+    fn get(&self, p: IVec3) -> u8 {
+        self.0[(((p.y + BORDER) * SIDE + p.z + BORDER) * SIDE + p.x + BORDER) as usize]
+    }
+}
+
 struct Mesher<'a> {
     area: &'a Area,
+    cells: Cells,
     blocks: &'a [BlockType],
     layout: Layout,
     sky: [[i32; 16]; 16],
@@ -389,22 +417,22 @@ impl Mesher<'_> {
 
     /// A leaf with leaves or solid blocks on all six sides.
     fn buried(&self, p: IVec3) -> bool {
-        self.pattern(self.area.get(p)) == Some(LEAVES)
+        self.pattern(self.cells.get(p)) == Some(LEAVES)
             && FACES.iter().all(|f| {
-                let id = self.area.get(p + IVec3::from_array(f.0));
+                let id = self.cells.get(p + IVec3::from_array(f.0));
                 self.solid(id) || self.pattern(id) == Some(LEAVES)
             })
     }
 
     fn face(&self, cell: IVec3, direction: usize) -> Option<Face> {
-        let id = self.area.get(cell);
+        let id = self.cells.get(cell);
         if id == 0 {
             return None;
         }
         let (normal, column, light, corners) = FACES[direction];
         let n = IVec3::from_array(normal);
         let front = cell + n;
-        let next = self.area.get(front);
+        let next = self.cells.get(front);
         // The underside of the world is never seen.
         if self.solid(next) || (cell.y == 0 && n.y < 0) {
             return None;
@@ -444,7 +472,7 @@ impl Mesher<'_> {
                     (_, true) => (IVec3::new(toward.x, 0, 0), IVec3::new(0, 0, toward.z)),
                     _ => (IVec3::new(toward.x, 0, 0), IVec3::new(0, toward.y, 0)),
                 };
-                let full = |p| !matches!(self.pattern(self.area.get(p)), None | Some(WATER));
+                let full = |p| !matches!(self.pattern(self.cells.get(p)), None | Some(WATER));
                 open = corner_openness(full(front + a), full(front + b), full(front + a + b));
             }
             (light * CORNER_SHADE[open] * daylight * 255.0) as u8
@@ -466,14 +494,14 @@ impl Mesher<'_> {
             layer: layer as u16,
             shade,
             // The water surface sits a little below the block edge.
-            lowered: water && self.area.get(cell + IVec3::Y) != id,
+            lowered: water && self.cells.get(cell + IVec3::Y) != id,
         })
     }
 }
 
 /// Meshes in chunk-local coordinates, with neighbouring equal faces merged.
 pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
-    let mut mesher = Mesher { area, blocks, layout: Layout::new(blocks), sky: [[0; 16]; 16] };
+    let mut mesher = Mesher { area, cells: Cells::new(area), blocks, layout: Layout::new(blocks), sky: [[0; 16]; 16] };
     let chunk = &area.chunks[4];
     for z in 0..CHUNK {
         for x in 0..CHUNK {
@@ -481,7 +509,7 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
             mesher.sky[z as usize][x as usize] = (0..chunk.top)
                 .rev()
                 .find(|&y| {
-                    let id = chunk.get(x, y, z);
+                    let id = mesher.cells.get(IVec3::new(x, y, z));
                     mesher.solid(id) && mesher.pattern(id) != Some(4)
                 })
                 .unwrap_or(0);
