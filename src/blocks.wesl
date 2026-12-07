@@ -3,6 +3,8 @@ import bevy_pbr::render::{forward_io::VertexOutput, mesh_view_bindings::view};
 import bevy_pbr::render::mesh_view_bindings::{lights, globals};
 import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
 import bevy_pbr::render::shadows::fetch_directional_shadow;
+@if(SCREEN_SPACE_AMBIENT_OCCLUSION)
+import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var layers: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var layers_sampler: sampler;
@@ -15,6 +17,8 @@ import bevy_pbr::render::shadows::fetch_directional_shadow;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> sun: vec4<f32>;
 // haze color toward the sun, a low morning mist
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> warm: vec4<f32>;
+// x time for the leaves in the wind
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> wind: vec4<f32>;
 
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
@@ -25,8 +29,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         // Wind: gusts roll across the treetops, so leaves flutter.
         @if(CUTOUT) {
             let p = mesh.world_position.xyz;
-            let gust = sin(globals.time * 1.6 + p.x * 0.35 + p.z * 0.22);
-            let flutter = sin(globals.time * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
+            let gust = sin(wind.x * 1.6 + p.x * 0.35 + p.z * 0.22);
+            let flutter = sin(wind.x * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
             uv = uv + vec2<f32>(gust + 0.4 * flutter, 0.6 * (gust - flutter)) * 0.045;
         }
         color = textureSample(layers, layers_sampler, uv, u32(mesh.uv_b.x + 0.5));
@@ -64,8 +68,19 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             shadow = fetch_directional_shadow(0u, mesh.world_position, n, view_z, mesh.position.xy);
         }
     }
+    // Screen-space AO (High quality only) darkens the corners where blocks meet.
+    var occlusion = 1.0;
+    @if(SCREEN_SPACE_AMBIENT_OCCLUSION) {
+        @if(!WATER) {
+            occlusion = textureLoad(
+                screen_space_ambient_occlusion_texture,
+                vec2<i32>(mesh.position.xy - view.viewport.xy),
+                0i
+            ).r;
+        }
+    }
     // Sky light from all around, plus the sun by the angle it strikes the face.
-    let ambient = (0.52 + 0.12 * n.y) * vec3<f32>(0.96, 0.99, 1.04);
+    let ambient = (0.52 + 0.12 * n.y) * vec3<f32>(0.96, 0.99, 1.04) * mix(1.0, occlusion, 0.5);
     let sun_color = mix(vec3<f32>(1.0, 0.97, 0.9), warm.rgb, sun.w * 0.7);
     let day_lit = ambient + sun_color * (0.38 * max(dot(n, sun.xyz), 0.0) * shadow);
     // Night makes everything darker and bluer, but never pitch black.

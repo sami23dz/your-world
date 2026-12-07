@@ -95,6 +95,7 @@ pub fn setup(
             range,
             sun: clock.sun_uniform(),
             warm: clock.warm_uniform(),
+            wind: Vec4::ZERO,
             kind,
         }));
     let mut terrain = Terrain::new(generator, registry.id("water"), [solid, cutout, water]);

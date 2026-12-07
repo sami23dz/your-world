@@ -1,6 +1,8 @@
 //! The sun as a light, and how much of the lighting the device can afford.
 
 use bevy::{
+    core_pipeline::prepass::{DepthPrepass, NormalPrepass},
+    pbr::ScreenSpaceAmbientOcclusion,
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
     prelude::*,
 };
@@ -16,6 +18,9 @@ pub struct Quality {
 
 pub const MAX_SHADOWS: u8 = 2;
 
+/// Flip to true to try screen-space AO on the High level.
+const SSAO_READY: bool = false;
+
 impl Default for Quality {
     fn default() -> Self {
         // Phones start without shadows and are given them when they run smoothly.
@@ -26,6 +31,13 @@ impl Default for Quality {
 impl Quality {
     pub fn name(&self) -> &'static str {
         ["off", "medium", "high"][self.shadows as usize]
+    }
+
+    /// Screen-space AO, the costliest effect, would only be on the top level.
+    /// It stays off until its depth pass stops leaving sky-coloured slivers along
+    /// the edges of leaf blocks (seen on a software renderer; unchecked on a real GPU).
+    pub fn ssao(&self) -> bool {
+        SSAO_READY && self.shadows >= 2
     }
 
     fn map_size(&self) -> usize {
@@ -79,5 +91,28 @@ pub fn update(
             size.size = quality.map_size();
         }
         *applied = Some(*quality);
+    }
+}
+
+/// Screen-space AO needs a depth and normal pass, so the camera only gets them on High.
+pub fn apply_ssao(
+    mut commands: Commands,
+    quality: Res<Quality>,
+    camera: Single<(Entity, Has<ScreenSpaceAmbientOcclusion>), With<Camera3d>>,
+) {
+    let (entity, has) = *camera;
+    let ssao_on = quality.ssao();
+    if ssao_on && !has {
+        // AO cannot work with MSAA.
+        commands.entity(entity).insert((
+            DepthPrepass,
+            NormalPrepass,
+            ScreenSpaceAmbientOcclusion { radius: 0.5, ..default() },
+            Msaa::Off,
+        ));
+    } else if !ssao_on && has {
+        commands.entity(entity).remove::<(DepthPrepass, NormalPrepass, ScreenSpaceAmbientOcclusion)>();
+        #[cfg(not(target_os = "android"))]
+        commands.entity(entity).insert(Msaa::Sample4);
     }
 }

@@ -33,6 +33,9 @@ pub struct BlockMaterial {
     /// Haze colour on the sun's side, and the amount of low mist in alpha.
     #[uniform(5)]
     pub warm: LinearRgba,
+    /// x is the time that moves the leaves. Both the picture and the AO pass read it.
+    #[uniform(6)]
+    pub wind: Vec4,
     pub kind: Kind,
 }
 
@@ -57,9 +60,9 @@ impl Material for BlockMaterial {
         }
     }
 
-    // No depth prepass, but blocks cast sun shadows when the quality level allows.
-    fn enable_prepass() -> bool {
-        false
+    // Blocks cast sun shadows and, on High, are drawn into a depth and normal pass for AO.
+    fn prepass_fragment_shader() -> ShaderRef {
+        ShaderRef::Path(bevy::asset::AssetPath::from("embedded://yourworld/prepass.wesl"))
     }
 
     fn enable_shadows() -> bool {
@@ -74,7 +77,11 @@ impl Material for BlockMaterial {
     ) -> Result<(), SpecializedMeshPipelineError> {
         let kind = key.bind_group_data;
         if let Some(fragment) = descriptor.fragment.as_mut() {
-            for (name, on) in [("CUTOUT", kind == Kind::Cutout), ("HORIZON", kind == Kind::Horizon)] {
+            for (name, on) in [
+                ("CUTOUT", kind == Kind::Cutout),
+                ("HORIZON", kind == Kind::Horizon),
+                ("WATER", kind == Kind::Water),
+            ] {
                 fragment.shader_defs.push(ShaderDefVal::Bool(name.into(), on));
             }
         }
@@ -86,11 +93,20 @@ impl Material for BlockMaterial {
     }
 }
 
+/// Keeps the leaves blowing.
+pub fn blow(time: Res<Time>, mut materials: ResMut<Assets<BlockMaterial>>) {
+    let now = time.elapsed_secs() % 3600.0;
+    for (_, material) in materials.iter_mut() {
+        material.wind.x = now;
+    }
+}
+
 pub struct BlockMaterialPlugin;
 
 impl Plugin for BlockMaterialPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "blocks.wesl");
+        embedded_asset!(app, "prepass.wesl");
         let _: Handle<bevy::shader::Shader> = load_embedded_asset!(app, "blocks.wesl");
         app.add_plugins(MaterialPlugin::<BlockMaterial>::default());
     }

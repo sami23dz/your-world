@@ -1,0 +1,44 @@
+// Depth and normal pass for screen-space AO, also used for shadows. It must agree
+// with blocks.wesl on which pixels exist, or the holes in leaves would count as solid.
+import bevy_pbr::prepass::io::VertexOutput;
+@if(PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+import bevy_pbr::render::mesh_view_bindings::view;
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var layers: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var layers_sampler: sampler;
+// x time for the leaves in the wind (the prepass cannot see the globals)
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> wind: vec4<f32>;
+
+fn drop_holes(in: VertexOutput) {
+    @if(CUTOUT) {
+        let p = in.world_position.xyz;
+        let gust = sin(wind.x * 1.6 + p.x * 0.35 + p.z * 0.22);
+        let flutter = sin(wind.x * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
+        let uv = in.uv + vec2<f32>(gust + 0.4 * flutter, 0.6 * (gust - flutter)) * 0.045;
+        let color = textureSample(layers, layers_sampler, uv, u32(in.uv_b.x + 0.5));
+        if color.a < 0.5 {
+            discard;
+        }
+    }
+}
+
+@if(PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) -> FragmentOutput {
+    var out: FragmentOutput;
+    drop_holes(in);
+    @if(NORMAL_PREPASS) {
+        let away = in.world_position.xyz - view.world_position;
+        let flat_normal = normalize(cross(dpdx(in.world_position.xyz), dpdy(in.world_position.xyz)));
+        let n = faceForward(flat_normal, away, flat_normal);
+        out.normal = vec4<f32>(n * 0.5 + 0.5, 0.0);
+    }
+    return out;
+}
+
+@if(!PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) {
+    drop_holes(in);
+}
