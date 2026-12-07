@@ -1,0 +1,13 @@
+# Block textures
+
+Textures are 16x16 pixel art painted by code in `src/render.rs` (`pixel`), in a classic blocky style: each pixel is one of a few close tones. A mod's own `textures/*.png` replaces the painting for that block and face.
+
+**Variants.** Each block and face has 8 variants: 4 paintings (different seeds), and the same 4 turned 90 degrees (top and bottom faces) or mirrored (sides). The mesher picks the variant from the block's world position and face (`variant_of`), so it is the same every time and neighbours differ. Faces of different variants do not merge, so flat ground costs more triangles: 7,893 to 9,953 vertices per chunk (+26%) on seed 42. Water has one variant so it still merges. Mod textures are not turned or mirrored.
+
+**Layers.** `Layout` gives each block's texture layers (variant * 3 + face, leaves have a second set with holes filled). Graphics cards allow about 256 layers, so `LAYER_BUDGET` is 240; blocks past the budget get one variant. The shader is unchanged: it reads the layer number from the mesh.
+
+Grass sides show the colour of the block named "dirt" under a ragged green fringe.
+
+Tools: `YW_ATLAS=out.ppm cargo test dump_variants -- --ignored` writes all variants as a picture; `cargo test vertex_count -- --ignored --nocapture` counts vertices.
+
+Wood and leaves use the original painting (broken upright bark, many small leaves with small gaps); Sami asked for it back after a rework.

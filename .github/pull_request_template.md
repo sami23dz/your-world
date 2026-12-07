@@ -1,3 +1,9 @@
+## Worker and task
+- Worker ID: C?
+- Task claim: tasks/active/... (remove it in this PR)
+- Branch based on latest main: yes / no
+- Shared files or dependencies with other active workers:
+
 ## What and why
 
 ## Checked
@@ -11,8 +17,5 @@
 - [ ] One line added to `CHANGELOG.md`
 - [ ] My claim file in `tasks/active/` removed
 
-## Independent review (optional; Sami decides)
-- [ ] ChatGPT review requested for a significant architectural, visual, or design-sensitive change
-- [ ] If a review was provided, findings were checked against this PR's actual code and commit
-- [ ] Unresolved disagreements or decisions for Sami are stated below
-
+## Integration
+- [ ] If this depends on or integrates another worker's work, the combined changes were tested

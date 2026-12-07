@@ -14,8 +14,8 @@ Why: Sami wants a game where anything he or others imagine can be made, without 
 
 - **Tech:** Rust (firm requirement), Bevy (one pinned version), Wasmtime for mods (WebAssembly). The mod API stays independent of Bevy types so engine upgrades never break mods.
 - **Platforms:** Android first (test phone: Redmi Note 11 Pro 5G, any average phone counts), PC later, cross-play. Offline for now.
-- **Priorities:** modding built in from the first line, then beautiful visuals, then performance through graphics settings. The game is not weakened for very weak phones.
-- **Style:** vivid, cozy fantasy-medieval cube world, 16x16 pixel-art textures (detailed but clean, Minecraft-like balance of noise), warm palette. Nature sounds only for now; music later.
+- **Priorities:** modding built in from the first line; visual quality and Android performance are balanced requirements, supported by scalable graphics settings. Do not assume either can be sacrificed without an explicit decision.
+- **Style:** vivid, cozy fantasy-medieval cube world with a deliberate mix of pixel-art textures and procedural materials. Keep 16x16 as the current texture baseline; procedural detail must be controlled and art-directed rather than random noise. Warm, readable palette. Nature sounds only for now; music later.
 - **Default world rule:** the block world can be modified but can never be removed. Mods may add non-block shapes, but the blocky look of the base world stays.
 - **Characters:** stylized 3D (model, skeleton, animations), not AAA realism. Mods declare how heavy they are; the game accepts or rejects them per device. Avatar customization is not designed yet.
 - **Servers:** player-hosted only. No official servers, moderation or ads. Joining a server asks before downloading its mods (auto-download is a setting). Friends can join over hotspot or online. Mods are shared by players outside the game.
@@ -34,7 +34,7 @@ Why: Sami wants a game where anything he or others imagine can be made, without 
 - First and third person. Modes: survival (crafting, health, hunger), creative, hardcore. Floating blocks (no block physics) for now.
 - Day is 10 minutes by default (a mod can change it). Planned: seasons, weather, 365-day years, no aging by default (mods can add aging and size changes).
 - Death: respawn, keeping or losing items by setting (mods can change it).
-- Block changes persist; water flows; caves should be softly lit later.
+- Block changes persist; water flows; caves have a soft warm player-following glow. Cave-mouth light spread, torches and other local light sources remain future work.
 - Biomes: plains, big-tree forests (trees from tiny to house-sized to tower-sized), mountains with cliffs, caves and snow, oceans, lakes. Later: snow and desert (a huge golden desert). Clear biome borders.
 - Later: zombies, skeleton archers and fighters, maybe elves and mythical creatures; fantasy medieval villages of all sizes (some walled) with shops, a town hall, guards and residents who turn hostile if attacked; random structures.
 - UI: carefully designed to match the vibe (circles, a square menu button top right), no generic controls. Mods can add, remove and redesign UI.

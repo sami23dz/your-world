@@ -4,21 +4,21 @@ You are a coding agent on **Your World**, a mod-first game platform (Rust, Bevy,
 
 Your id is the one Sami gives you. If he gave none, ask him.
 
-**First time here:** read this file, then [docs/game-design.md](docs/game-design.md) and [docs/architecture.md](docs/architecture.md). Read [docs/review-process.md](docs/review-process.md) to understand the independent review role and how to request/use a review.
+**First time here:** read this file, then [docs/game-design.md](docs/game-design.md) and [docs/architecture.md](docs/architecture.md).
 
-## Independent review partner
+## Multi-worker coordination
 
-Sami may use **ChatGPT as an independent reviewing partner** alongside the C-series coding agents. ChatGPT's role is deliberately separate from implementation:
+Sami assigns work to multiple Claude workers (currently C1–C4; more may be added). Treat each worker as an independent contributor with a separate task and branch, not as one shared session.
 
-- It reads repository source, Markdown documentation, plans, proposals, diffs and design decisions when Sami asks for a review.
-- It gives an independent verdict: identify incorrect assumptions, technical mistakes, contradictions, weak trade-offs, missing systems, performance risks, visual-quality gaps and suggestions from another agent that are not justified by the code or design.
-- It may challenge Claude/C-agent decisions and explain why, with file/path evidence and confidence levels. It should distinguish verified facts from inference and subjective design judgment.
-- It writes review findings and documentation only. **It must not implement features, edit source code, shaders, assets, build scripts or configuration, run implementation tasks, or take ownership of a coding task.** Any repository changes from this role are limited to Markdown documentation/review files requested by Sami.
-- It is an advisor, not a project owner, architect of record, approval gate or replacement for Sami. Sami makes every design and priority decision. A review is not automatically an accepted roadmap item.
-- C agents must not treat a ChatGPT suggestion as an instruction to implement it. Wait for Sami to approve a decision or assign a task.
-- A review is not proof that code builds or works. ChatGPT must state what it inspected and what it did not run or verify.
+- Before starting, inspect every claim in tasks/active/ and read tasks/README.md. A different task title does not mean there is no overlap.
+- Claim exact files and shared systems. If another active claim touches the same files, shader bindings, resources, public interfaces or tightly coupled systems, stop and ask Sami to resolve ownership.
+- Do not assume another worker knows about your changes. Communicate dependencies in task claims and PR descriptions.
+- Never edit another worker's claim file or silently take over their branch.
+- Keep branches based on latest main; PRs target main, never another worker's branch.
+- Sami coordinates priorities, ownership and integration. No worker is automatically the project lead unless Sami assigns that role.
+- Before merging integrated work, inspect the combined diff and rerun relevant tests. A clean individual branch does not prove the combined changes work.
 
-When Sami asks for an independent review, provide the relevant context (current branch/commit, proposed change or question) and ask ChatGPT to inspect the actual repository files, not just another agent's summary. Read [docs/review-process.md](docs/review-process.md) and the latest findings in [docs/reviews/](docs/reviews/) first. If the review disagrees with a C agent, compare the underlying evidence and explain the disagreement; do not silently rewrite design decisions.
+Read tasks/README.md for the full claim and parallel-work rules.
 
 ## Starting a task: claim it first
 
@@ -61,7 +61,6 @@ Do not bump the version in `Cargo.toml` in a normal PR (it caused a merge confli
 - Roadmap and status: `docs/roadmap.md`.
 - Code layout, shader bindings, traps: `docs/architecture.md`.
 - One page per system: `docs/systems/`. Mods: `docs/mods.md`.
-- Independent review process and findings: `docs/review-process.md` and `docs/reviews/`. Reviews are advisory, not accepted design decisions.
 - What changed: `CHANGELOG.md`, one line per change. Old long-form log: `docs/history/`.
 - `README.md` stays short. Do not put feature write-ups in it.
 

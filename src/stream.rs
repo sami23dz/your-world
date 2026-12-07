@@ -168,7 +168,7 @@ impl Terrain {
             .flat_map(|z| (-1..=1).map(move |x| pos + IVec2::new(x, z)))
             .map_while(|p| self.world.chunk(p))
             .collect();
-        Some(Area { chunks: chunks.try_into().ok()? })
+        Some(Area { chunks: chunks.try_into().ok()?, origin: pos })
     }
 
     fn show(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, pos: IVec2, built: ChunkMeshes) {
@@ -407,7 +407,7 @@ mod tests {
         for x in 0..6 {
             terrain.shown.insert(at(x), [Entity::PLACEHOLDER; 4]);
         }
-        let area = Area { chunks: std::array::from_fn(|_| Arc::new(Chunk::empty())) };
+        let area = Area { chunks: std::array::from_fn(|_| Arc::new(Chunk::empty())), origin: IVec2::ZERO };
         terrain.start_mesh(at(0), area, &[]);
         // 9 is not on screen.
         terrain.dirty_flow = [0, 9, 1, 2, 3, 4].map(at).to_vec();
