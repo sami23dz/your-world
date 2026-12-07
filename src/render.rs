@@ -33,8 +33,16 @@ fn hex(color: u32) -> [f32; 3] {
     [16, 8, 0].map(|shift| ((color >> shift) & 255) as f32)
 }
 
-/// The soil under grass; keep it equal to the base dirt color.
+/// The soil under grass when no block is named "dirt".
 const GRASS_SOIL: u32 = 0x86593a;
+
+/// The color of the block named "dirt", which the sides of grass blocks show.
+fn soil_color(blocks: &[BlockType]) -> u32 {
+    blocks.iter().find(|b| b.name == "dirt").map_or(GRASS_SOIL, |b| b.side)
+}
+
+/// Painted versions of each texture: 4 paintings, each also turned (top, bottom) or mirrored (sides).
+pub const VARIANTS: usize = 8;
 
 /// Textures are drawn on a 16 x 16 grid.
 const GRID: u32 = 16;
@@ -52,53 +60,60 @@ fn tone<const N: usize>(tones: [f32; N], x: u32, y: u32, seed: u32, cluster: (u3
 }
 
 /// Color and alpha of one texture pixel. `face`: 0 top, 1 side, 2 bottom.
-fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 3], u8) {
+fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32) -> ([f32; 3], u8) {
     if let Some(pixels) = block.custom.as_ref().and_then(|c| c[face].as_ref()) {
         let at = ((py * TILE + px) * 4) as usize;
         return ([pixels[at] as f32, pixels[at + 1] as f32, pixels[at + 2] as f32], pixels[at + 3]);
     }
     let (x, y) = (px * GRID / TILE, py * GRID / TILE);
     let base = hex([block.top, block.side, block.bottom][face]);
+    // Pixel art: every pixel is one of a few close tones, a little in clumps.
     let soil = |color: u32| {
-        let shade = tone([0.86, 0.93, 0.99, 1.04, 1.1, 1.17], x, y, 71, (2, 2), 0.35);
-        (hex(color), shade)
+        let shade = tone([0.74, 0.86, 0.96, 1.06, 1.18], x, y, seed + 71, (1, 1), 0.2);
+        let pebble = noise(x, y, seed + 72) > 0.95;
+        (hex(color), if pebble { 1.38 } else { shade })
     };
     let mut alpha = 255;
     let (color, shade) = match block.pattern {
-        // Grass: a lively lawn on top. Sides are soil under a ragged green fringe, the bottom is soil.
+        // Grass: a lively lawn. Sides are soil under a ragged green fringe, the bottom is soil.
         1 => {
-            let lawn = tone([0.84, 0.92, 0.99, 1.05, 1.13], x, y, seed + 3, (1, 2), 0.4);
-            // Rows from the top that stay green, 3 to 6 deep, different in each column.
-            let fringe = 3 + (noise(x, 0, seed + 41) * 3.9) as u32;
-            if face == 0 || (face == 1 && y < fringe) {
-                (base, lawn)
+            let lawn = tone([0.76, 0.88, 1.0, 1.1, 1.22], x, y, seed + 3, (2, 1), 0.25);
+            let dark = noise(x, y, seed + 23) > 0.93;
+            let fringe = 2 + (noise(x, 0, seed + 41) * 3.9) as u32;
+            if face == 0 {
+                (base, if dark { lawn * 0.72 } else { lawn })
+            } else if face == 1 && y < fringe {
+                (base, lawn * if y + 1 == fringe { 0.8 } else { 1.0 })
             } else {
-                soil(GRASS_SOIL)
+                soil(dirt)
             }
         }
-        // Dirt: soft grainy soil with a few pale pebbles.
+        // Dirt: brown grain with pale pebbles and dark specks.
         2 => {
-            if noise(x, y, seed + 11) > 0.975 {
-                ([176.0, 150.0, 118.0], 1.0)
+            if noise(x, y, seed + 11) > 0.93 {
+                ([196.0, 160.0, 124.0], 0.9 + noise(x, y, seed + 12) * 0.2)
             } else {
-                soil(block.side)
+                let dark = noise(x, y, seed + 13) > 0.94;
+                let (c, shade) = soil(block.side);
+                (c, if dark { shade * 0.7 } else { shade })
             }
         }
-        // Stone: short flat chips of a few close greys.
+        // Stone: grey speckle in short flat runs, with a few dark cracks.
         3 => {
-            let shade = tone([0.86, 0.94, 1.0, 1.0, 1.07], x, y, seed + 17, (4, 1), 0.75);
-            let crack = noise(x / 3, y, seed + 18) > 0.92;
-            (base, if crack { 0.8 } else { shade })
+            let shade = tone([0.78, 0.9, 1.0, 1.08, 1.16], x, y, seed + 17, (2, 1), 0.3);
+            let crack = noise(x / 2, y, seed + 18) > 0.93;
+            (base, if crack { 0.68 } else { shade })
         }
-        // Wood: broken upright bark; rings on the cut ends.
+        // Wood: dark and light bark streaks running up; rings on the cut ends.
         4 => {
             if face == 1 {
-                let strip = [0.76, 1.0, 1.1, 0.9][((x + (noise(0, y / 5, seed) * 1.6) as u32) % 4) as usize];
-                let chip = tone([0.84, 0.95, 1.0, 1.1], x, y, seed + 19, (1, 4), 0.7);
-                (base, strip * chip)
+                let streak = [0.7, 0.86, 1.0, 1.12, 0.8][(noise(x, 0, seed) * 4.99) as usize];
+                let speck = 0.9 + noise(x, y, seed + 19) * 0.2;
+                let gap = if noise(x, y / 3, seed + 20) > 0.9 { 0.75 } else { 1.0 };
+                (base, streak * speck * gap)
             } else {
                 let ring = (x as i32 * 2 - 15).abs().max((y as i32 * 2 - 15).abs());
-                let grain = 0.96 + noise(x, y, seed) * 0.08;
+                let grain = 0.94 + noise(x, y, seed) * 0.12;
                 if ring >= 13 {
                     (hex(block.side), tone([0.8, 0.95, 1.08], x, y, seed, (1, 2), 0.5))
                 } else {
@@ -113,13 +128,13 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 
                 alpha = 0;
             }
             let shade = if v < 0.42 {
-                0.68
+                0.66
             } else if v < 0.55 {
                 0.86
             } else if v < 0.68 {
-                1.02
+                1.04
             } else {
-                1.22
+                1.26
             };
             (base, shade)
         }
@@ -131,7 +146,10 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 
         // Snow: soft white drifts with faint blue shadows.
         7 => (base, tone([0.9, 0.95, 1.0, 1.0, 1.04], x, y, seed + 7, (3, 2), 0.5)),
         // Sand and anything else: fine even grain.
-        _ => (base, tone([0.91, 0.97, 1.0, 1.03, 1.07], x, y, seed, (2, 1), 0.2)),
+        _ => {
+            let speck = if noise(x, y, seed + 9) > 0.95 { 0.86 } else { 1.0 };
+            (base, tone([0.88, 0.95, 1.0, 1.04, 1.09], x, y, seed, (2, 1), 0.2) * speck)
+        }
     };
     (color.map(|c| (c * shade).min(255.0)), alpha)
 }
@@ -139,12 +157,13 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 
 /// One row per block, three columns: top, side, bottom.
 pub fn atlas(blocks: &[BlockType]) -> Image {
     let (width, height) = (TILE * 3, TILE * blocks.len().max(1) as u32);
+    let dirt = soil_color(blocks);
     let mut data = vec![255u8; (width * height * 4) as usize];
     for (row, block) in blocks.iter().enumerate() {
         for face in 0..3 {
             for y in 0..TILE {
                 for x in 0..TILE {
-                    let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32);
+                    let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32, dirt);
                     let at = (((row as u32 * TILE + y) * width + face as u32 * TILE + x) * 4) as usize;
                     data[at..at + 4].copy_from_slice(&[color[0] as u8, color[1] as u8, color[2] as u8, alpha]);
                 }
@@ -178,22 +197,76 @@ const FACES: [([i32; 3], u32, f32, [[f32; 3]; 4]); 6] = [
     ([0, 0, -1], 1, 1.0, [[1., 0., 0.], [0., 0., 0.], [0., 1., 0.], [1., 1., 0.]]),
 ];
 
-/// The same textures as separate layers, so merged faces can repeat them.
-/// Layer = block * 3 + face. A second set follows with the holes filled in.
-pub fn layers(blocks: &[BlockType]) -> Image {
-    let count = blocks.len().max(1) * 6;
-    let mut data = Vec::with_capacity(count * (TILE * TILE * 4) as usize);
-    for solid in [false, true] {
+/// Where each block's texture layers start, and how many painted variants it has.
+/// Per block: variant * 3 + face, then (leaves only) a second set with the holes filled in.
+/// Graphics cards allow about 256 layers, so blocks past the budget get one variant.
+pub struct Layout {
+    first: Vec<usize>,
+    variants: Vec<usize>,
+    pub total: usize,
+}
+
+const LAYER_BUDGET: usize = 240;
+
+impl Layout {
+    pub fn new(blocks: &[BlockType]) -> Self {
+        let (mut first, mut variants, mut total) = (Vec::new(), Vec::new(), 0);
         for (row, block) in blocks.iter().enumerate() {
-            for face in 0..3 {
-                for y in 0..TILE {
-                    for x in 0..TILE {
-                        let (color, alpha) = pixel(block, face, x, y, (row * 3 + face) as u32);
-                        // A hole becomes deep shade inside the leaves.
-                        let dim = if solid && alpha == 0 { 0.55 } else { 1.0 };
-                        let alpha = if solid && alpha == 0 { 255 } else { alpha };
-                        let [r, g, b] = color.map(|c| (c * dim) as u8);
-                        data.extend([r, g, b, alpha]);
+            let sets = 1 + (block.pattern == LEAVES) as usize;
+            let left = blocks.len() - row - 1;
+            let wanted = if block.pattern == WATER { 1 } else { VARIANTS };
+            // Keep room for one variant of every block still to come.
+            let room = LAYER_BUDGET.saturating_sub(total + left * 3) / (3 * sets);
+            let count = wanted.min(room.max(1));
+            first.push(total);
+            variants.push(count);
+            total += count * 3 * sets;
+        }
+        Layout { first, variants, total: total.max(1) }
+    }
+
+    /// The layer of one face. `variant` is reduced to the ones this block has.
+    pub fn layer(&self, row: usize, face: usize, variant: usize, solid: bool) -> usize {
+        let count = self.variants[row];
+        self.first[row] + ((solid as usize * count + variant % count) * 3 + face)
+    }
+
+    pub fn variants(&self, row: usize) -> usize {
+        self.variants[row]
+    }
+}
+
+/// One variant of a texture pixel: painting 0-3 differ, 4-7 are the same turned (top, bottom) or mirrored (sides).
+fn variant_pixel(block: &BlockType, face: usize, x: u32, y: u32, row: usize, variant: usize, dirt: u32) -> ([f32; 3], u8) {
+    let own = block.custom.as_ref().is_some_and(|c| c[face].is_some());
+    let (x, y) = match (variant / 4, face) {
+        _ if own => (x, y),
+        (0, _) => (x, y),
+        (_, 1) => (TILE - 1 - x, y),
+        _ => (y, TILE - 1 - x),
+    };
+    pixel(block, face, x, y, (row * 3 + face) as u32 + (variant % 4) as u32 * 97, dirt)
+}
+
+/// The same textures as separate layers, so merged faces can repeat them.
+pub fn layers(blocks: &[BlockType]) -> Image {
+    let layout = Layout::new(blocks);
+    let count = layout.total;
+    let dirt = soil_color(blocks);
+    let mut data = Vec::with_capacity(count * (TILE * TILE * 4) as usize);
+    for (row, block) in blocks.iter().enumerate() {
+        for solid in 0..1 + (block.pattern == LEAVES) as usize {
+            for variant in 0..layout.variants(row) {
+                for face in 0..3 {
+                    for y in 0..TILE {
+                        for x in 0..TILE {
+                            let (color, alpha) = variant_pixel(block, face, x, y, row, variant, dirt);
+                            // A hole becomes deep shade inside the leaves.
+                            let dim = if solid == 1 && alpha == 0 { 0.55 } else { 1.0 };
+                            let alpha = if solid == 1 && alpha == 0 { 255 } else { alpha };
+                            let [r, g, b] = color.map(|c| (c * dim) as u8);
+                            data.extend([r, g, b, alpha]);
+                        }
                     }
                 }
             }
@@ -221,6 +294,8 @@ pub fn layers(blocks: &[BlockType]) -> Image {
 pub struct Area {
     /// Row by row, starting north-west; index 4 is the chunk being meshed.
     pub chunks: [Arc<Chunk>; 9],
+    /// Where the middle chunk is, in chunks: picks each block's texture variant.
+    pub origin: IVec2,
 }
 
 impl Area {
@@ -229,6 +304,14 @@ impl Area {
         let index = (p.z.div_euclid(CHUNK) + 1) * 3 + p.x.div_euclid(CHUNK) + 1;
         self.chunks[index as usize].get(p.x.rem_euclid(CHUNK), p.y, p.z.rem_euclid(CHUNK))
     }
+}
+
+/// A block's variant: the same block in the same place always looks the same.
+fn variant_of(p: IVec3, column: u32) -> usize {
+    let mut n = (p.x as u32).wrapping_mul(0x27d4_eb2d) ^ (p.y as u32).wrapping_mul(0x1656_67b1) ^ (p.z as u32).wrapping_mul(0x9e37_79b9) ^ column.wrapping_mul(0x85eb_ca6b);
+    n = (n ^ (n >> 15)).wrapping_mul(0x2c1b_3c6d);
+    n = (n ^ (n >> 12)).wrapping_mul(0x297a_2d39);
+    ((n ^ (n >> 15)) >> 8) as usize % VARIANTS
 }
 
 /// How open a face corner is: 0 (tucked in) to 3 (fully open).
@@ -291,6 +374,7 @@ impl Face {
 struct Mesher<'a> {
     area: &'a Area,
     blocks: &'a [BlockType],
+    layout: Layout,
     sky: [[i32; 16]; 16],
 }
 
@@ -367,10 +451,8 @@ impl Mesher<'_> {
             (light * CORNER_SHADE[open] * daylight * 255.0) as u8
         });
 
-        let mut layer = (id as usize - 1) * 3 + column as usize;
-        if buried {
-            layer += self.blocks.len() * 3;
-        }
+        let world = IVec3::new(self.area.origin.x * CHUNK + cell.x, cell.y, self.area.origin.y * CHUNK + cell.z);
+        let layer = self.layout.layer(id as usize - 1, column as usize, variant_of(world, column), buried);
         let part = if water {
             WATERY
         } else if leaf && !buried {
@@ -392,7 +474,7 @@ impl Mesher<'_> {
 
 /// Meshes in chunk-local coordinates, with neighbouring equal faces merged.
 pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
-    let mut mesher = Mesher { area, blocks, sky: [[0; 16]; 16] };
+    let mut mesher = Mesher { area, blocks, layout: Layout::new(blocks), sky: [[0; 16]; 16] };
     let chunk = &area.chunks[4];
     for z in 0..CHUNK {
         for x in 0..CHUNK {
@@ -497,7 +579,7 @@ mod tests {
         let empty = Arc::new(Chunk::empty());
         let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
         chunks[4] = Arc::new(chunk);
-        chunk_mesh(&Area { chunks }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
+        chunk_mesh(&Area { chunks, origin: IVec2::ZERO }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
     }
 
     #[test]
@@ -505,7 +587,7 @@ mod tests {
         assert_eq!(mesh_of(|c| c.set(4, 4, 4, 3)), [6, 0, 0, 0]);
         assert_eq!(mesh_of(|c| c.set(8, 4, 8, 7)), [0, 0, 6, 0]);
         assert_eq!(mesh_of(|c| c.set(8, 4, 8, 5)), [0, 6, 0, 0]);
-        // A 16 x 16 slab is still only six rectangles.
+        // A flat slab splits only where the painted variants change, never into more than one rectangle per face.
         let slab = mesh_of(|c| {
             for x in 0..16 {
                 for z in 0..16 {
@@ -513,7 +595,50 @@ mod tests {
                 }
             }
         });
-        assert_eq!(slab.iter().sum::<usize>(), 6, "{slab:?}");
+        let faces = slab.iter().sum::<usize>();
+        assert!((6..=256 + 4 * 16 * 4 + 256).contains(&faces), "{slab:?}");
+        assert_eq!(slab, mesh_of(|c| {
+            for x in 0..16 {
+                for z in 0..16 {
+                    c.set(x, 4, z, 3);
+                }
+            }
+        }));
+    }
+
+    #[test]
+    fn variants_are_steady_and_all_used() {
+        let at = |x, z| variant_of(IVec3::new(x, 70, z), 0);
+        assert_eq!(at(5, 9), at(5, 9));
+        let seen: std::collections::HashSet<_> = (0..40).flat_map(|x| (0..40).map(move |z| at(x, z))).collect();
+        assert_eq!(seen.len(), VARIANTS);
+    }
+
+    #[test]
+    fn layers_fit_the_graphics_card() {
+        let mut blocks = crate::mods::base_mod().unwrap().blocks;
+        let layout = Layout::new(&blocks);
+        assert!(layout.total <= 256, "{}", layout.total);
+        assert_eq!(layers(&blocks).texture_descriptor.size.depth_or_array_layers as usize, layout.total);
+        // Many mod blocks fall back to one variant each, never past the limit.
+        let extra = blocks[2].clone();
+        blocks.extend(std::iter::repeat_n(extra, 40));
+        assert!(Layout::new(&blocks).total <= 256);
+    }
+
+    #[test]
+    fn variants_differ_from_each_other() {
+        let blocks = crate::mods::base_mod().unwrap().blocks;
+        let stone = blocks.iter().position(|b| b.name == "stone").unwrap();
+        let image = layers(&blocks);
+        let data = image.data.unwrap();
+        let layout = Layout::new(&blocks);
+        let tile = |variant: usize| {
+            let at = layout.layer(stone, 0, variant, false) * (TILE * TILE * 4) as usize;
+            data[at..at + (TILE * TILE * 4) as usize].to_vec()
+        };
+        assert_ne!(tile(0), tile(1));
+        assert_ne!(tile(0), tile(4));
     }
 
     #[test]
@@ -542,8 +667,8 @@ mod tests {
         let red: Vec<u8> = (0..TILE * TILE).flat_map(|_| [200, 10, 20, 255]).collect();
         assert!(r.retexture("stone", [None, Some(red), None]));
         let stone = &r.blocks[r.id("stone") as usize - 1];
-        assert_eq!(pixel(stone, 1, 3, 4, 0), ([200.0, 10.0, 20.0], 255));
-        assert_ne!(pixel(stone, 0, 3, 4, 0).0, [200.0, 10.0, 20.0]);
+        assert_eq!(pixel(stone, 1, 3, 4, 0, GRASS_SOIL), ([200.0, 10.0, 20.0], 255));
+        assert_ne!(pixel(stone, 0, 3, 4, 0, GRASS_SOIL).0, [200.0, 10.0, 20.0]);
         assert!(!r.retexture("nothing", [None, None, None]));
     }
 
@@ -551,7 +676,7 @@ mod tests {
     fn only_leaves_have_holes() {
         for block in crate::mods::base_mod().unwrap().blocks {
             let holes = (0..TILE * TILE)
-                .filter(|i| pixel(&block, 1, i % TILE, i / TILE, 13).1 == 0)
+                .filter(|i| pixel(&block, 1, i % TILE, i / TILE, 13, GRASS_SOIL).1 == 0)
                 .count();
             let share = holes as f32 / (TILE * TILE) as f32;
             if block.pattern == LEAVES {
@@ -573,6 +698,50 @@ mod tests {
         let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
         for px in data.chunks(4) {
             out.extend(&px[..3]);
+        }
+        std::fs::write(std::env::var("YW_ATLAS").unwrap(), out).unwrap();
+    }
+
+    /// Counts the vertices of real terrain: `cargo test vertex_count -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn vertex_count() {
+        let registry = crate::mods::base_mod().unwrap();
+        let generator = crate::generate::Generator::new(42, &registry);
+        let mut total = 0;
+        let mut quads = 0;
+        for cx in -3..3 {
+            for cz in -3..3 {
+                let chunks: [Arc<Chunk>; 9] =
+                    std::array::from_fn(|i| Arc::new(generator.chunk(IVec2::new(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1))));
+                let meshes = chunk_mesh(&Area { chunks, origin: IVec2::new(cx, cz) }, &registry.blocks);
+                total += meshes.iter().flatten().map(|m| m.count_vertices()).sum::<usize>();
+                quads += 1;
+            }
+        }
+        println!("VERTICES per chunk: {}", total / quads);
+    }
+
+    /// All variants as a picture: `YW_ATLAS=out.ppm cargo test dump_variants -- --ignored`.
+    /// Rows: top, side of each block; columns: the variants.
+    #[test]
+    #[ignore]
+    fn dump_variants() {
+        let blocks = crate::mods::base_mod().unwrap().blocks;
+        let layout = Layout::new(&blocks);
+        let data = layers(&blocks).data.unwrap();
+        let (w, h) = (TILE as usize * VARIANTS, TILE as usize * blocks.len() * 2);
+        let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+        let tile = (TILE * TILE * 4) as usize;
+        for row in 0..blocks.len() * 2 {
+            for y in 0..TILE as usize {
+                for variant in 0..VARIANTS {
+                    let at = layout.layer(row / 2, row % 2, variant, false) * tile + y * TILE as usize * 4;
+                    for px in data[at..at + TILE as usize * 4].chunks(4) {
+                        out.extend(&px[..3]);
+                    }
+                }
+            }
         }
         std::fs::write(std::env::var("YW_ATLAS").unwrap(), out).unwrap();
     }

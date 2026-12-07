@@ -127,7 +127,7 @@ impl Terrain {
             .flat_map(|z| (-1..=1).map(move |x| pos + IVec2::new(x, z)))
             .map_while(|p| self.world.chunk(p))
             .collect();
-        Some(Area { chunks: chunks.try_into().ok()? })
+        Some(Area { chunks: chunks.try_into().ok()?, origin: pos })
     }
 
     fn show(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, pos: IVec2, built: ChunkMeshes) {
