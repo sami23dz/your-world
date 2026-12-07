@@ -1,3 +1,4 @@
+pub mod cave_light;
 pub mod clock;
 pub mod generate;
 pub mod mods;
@@ -98,6 +99,6 @@ pub fn main() {
             )
                 .chain(),
         )
-        .add_systems(Update, (horizon::stream_horizon, horizon::fit_camera))
+        .add_systems(Update, (horizon::stream_horizon, horizon::fit_camera, cave_light::update_glow))
         .run();
 }

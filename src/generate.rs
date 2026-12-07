@@ -632,6 +632,48 @@ mod tests {
         assert!(hollow > 100, "{hollow}");
     }
 
+    /// `cargo test cave_save -- --ignored --nocapture` writes `/tmp/claude-0/ywc/world-42.yw` with the
+    /// player standing in a cave of seed 42, to look at caves with `YW_DIR=/tmp/claude-0/ywc YW_SEED=42`.
+    #[test]
+    #[ignore]
+    fn cave_save() {
+        let g = generator(42);
+        let s = g.spawn();
+        let mut best: Option<(i32, IVec3)> = None;
+        for cx in -8..8 {
+            for cz in -8..8 {
+                let pos = IVec2::new(s.x.div_euclid(CHUNK) + cx, s.z.div_euclid(CHUNK) + cz);
+                let chunk = g.chunk(pos);
+                for x in 0..CHUNK {
+                    for z in 0..CHUNK {
+                        let (wx, wz) = (pos.x * CHUNK + x, pos.y * CHUNK + z);
+                        let h = g.column(wx, wz).height;
+                        for y in 12..h - 10 {
+                            // Standing room: floor, two air cells, and open air all round.
+                            let room = (-2..=2).all(|d| chunk.get((x + d).clamp(0, 15), y + 1, z) == 0 && chunk.get(x, y + 1, (z + d).clamp(0, 15)) == 0);
+                            if chunk.get(x, y, z) != 0 && chunk.get(x, y + 1, z) == 0 && chunk.get(x, y + 2, z) == 0 && room {
+                                let depth = h - y;
+                                if depth >= 12 && best.is_none_or(|(d, _)| depth < d) {
+                                    best = Some((depth, IVec3::new(wx, y + 1, wz)));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let (depth, at) = best.expect("a cave");
+        eprintln!("cave at {at}, {depth} below the surface");
+        let data = crate::save::SaveData {
+            seed: 42,
+            time: 0.5,
+            player: Some(crate::save::PlayerState { feet: Vec3::new(at.x as f32 + 0.5, at.y as f32, at.z as f32 + 0.5), yaw: 0.0, pitch: 0.0, flying: false }),
+            edits: Default::default(),
+        };
+        std::fs::create_dir_all("/tmp/claude-0/ywc").unwrap();
+        std::fs::write("/tmp/claude-0/ywc/world-42.yw", crate::save::encode(&data, &[])).unwrap();
+    }
+
     /// `cargo test map -- --ignored` writes a top-down picture of a seed.
     #[test]
     #[ignore]

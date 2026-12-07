@@ -19,6 +19,8 @@ import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_text
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> warm: vec4<f32>;
 // the square of ground the real chunks cover: min x, min z, max x, max z
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var<uniform> cover: vec4<f32>;
+// soft light around the player underground: x strength, y reach in blocks
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var<uniform> lamp: vec4<f32>;
 // x time for the leaves in the wind
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> wind: vec4<f32>;
 
@@ -55,6 +57,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             discard;
         }
     }
+    let albedo = color.rgb;
     color = color * mesh.color;
     // The face direction, found from the screen, always turned toward the viewer.
     let flat_normal = normalize(cross(dpdx(mesh.world_position.xyz), dpdy(mesh.world_position.xyz)));
@@ -94,6 +97,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Night makes everything darker and bluer, but never pitch black.
     let lit = mix(vec3<f32>(0.14, 0.18, 0.36), day_lit, range.w);
     color = vec4<f32>(color.rgb * lit, color.a);
+    // Soft warm light around the player underground: near walls are readable, far ones fade to dark.
+    // It is added on the plain texture colour, so the deep baked darkness does not swallow it.
+    let near = 1.0 - smoothstep(0.0, lamp.y, length(away));
+    let facing = 0.55 + 0.45 * max(dot(n, -normalize(away)), 0.0);
+    let glow = lamp.x * near * near * facing * (0.6 + 0.4 * mesh.color.r);
+    color = vec4<f32>(color.rgb + albedo * vec3<f32>(1.0, 0.8, 0.52) * glow, color.a);
     let dist = length(away.xz);
     // Haze glows warm toward the sun, exactly like the sky dome at the horizon.
     let hd = normalize(vec3<f32>(away.x, 0.0, away.z) + vec3<f32>(0.0001, 0.0, 0.0));

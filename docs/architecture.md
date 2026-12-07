@@ -15,6 +15,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 | `lighting.rs`, `prepass.wesl` | Sun light, shadow quality, screen-space AO (switched off, `SSAO_READY`). |
 | `particles.rs`, `particles.wesl` | Pollen and fireflies. |
 | `water.rs` | Flowing water. |
+| `cave_light.rs` | Soft glow around the player underground. See `systems/cave-light.md`. |
 | `player.rs`, `controls.rs` | The player, touch controls, keyboard, HUD. |
 | `menu.rs`, `settings.rs`, `settings_ui.rs` | Main menu, settings and their screens. |
 | `save.rs` | Saving a world. |
@@ -22,7 +23,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 
 ## Traps (each one cost someone time)
 
-- **Block shader bindings** (group `MATERIAL_BIND_GROUP`): 0 textures, 1 sampler, 2 sky, 3 range (x fog start, y fog end, w daylight), 4 sun, 5 warm, 6 wind, 7 cover (the square the real chunks cover). Take the next free number and change `material.rs` and `blocks.wesl` together.
+- **Block shader bindings** (group `MATERIAL_BIND_GROUP`): 0 textures, 1 sampler, 2 sky, 3 range (x fog start, y fog end, w daylight), 4 sun, 5 warm, 6 wind, 7 cover (the square the real chunks cover), 8 lamp (the cave glow). Take the next free number and change `material.rs` and `blocks.wesl` together.
 - **Update systems:** one `add_systems` tuple holds at most 20 systems. `src/lib.rs` is full: add new systems in their own `add_systems(Update, ...)` call.
 - **Two workers editing `lib.rs`, `material.rs` or `blocks.wesl`** conflict easily: say so in your claim file.
 - **Stacked PRs:** a PR based on another feature branch, merged after that branch's PR was merged, never reaches `main`. Always base PRs on `main`.
