@@ -2,22 +2,30 @@
 
 - **Owner:** C3 (session started 2026-12-07)
 - **Goal:** the game runs smoother and loads faster on Sami's phone.
-- **Areas / files I will touch:** audit only for now (read only). Likely later: `src/render.rs`, `src/stream.rs`, `src/generate.rs`, `src/world.rs`, `src/horizon.rs`, `src/water.rs`, `Cargo.toml` build profile. Not C1's or C2's files.
+- **Areas / files I will touch:** `src/stream.rs`, `src/render.rs`, `src/horizon.rs` (mesh settings only), `src/lib.rs` (thread pool setup only; C1 may also edit it), `Cargo.toml` (release profile), `docs/architecture.md`, `CHANGELOG.md`
 - **Branch:** `claude/optimization`
 
 ## Plan
 
-1. Read the performance-critical code and list what costs the most.
-2. Sami picks which improvements to do.
-3. Measure, change, measure again.
+Round 1 (Sami said start, 2026-12-07):
+1. More background threads for chunk building (Bevy default: 25% of cores, max 4).
+2. Raise the cap on chunk jobs in flight (`MAX_TASKS`, 6).
+3. Water redraws off the main thread (taps stay instant on the main thread).
+4. Chunk and horizon meshes `RENDER_WORLD` only, so no second copy in memory.
+5. Release profile: `lto` and `codegen-units = 1`.
+
+Round 2 (saved for later, not started, ask Sami first):
+6. Packed vertices (44 bytes per vertex now, aim about 12; needs a custom vertex shader).
+7. Compressed chunk sections (64 KB per chunk now, about 300 MB at view 32).
+8. Bitmask (binary) greedy meshing.
+9. Occlusion culling by chunk section (hills, cave walls).
 
 ## Status
 
-- Done: audit. Not optimized yet. Release timing on a 2-core cloud server, seed 42 at spawn: generate 0.66 ms, mesh 1.4 ms, 3800 vertices per chunk.
-- In progress: waiting for Sami to pick.
-- Not tested: nothing on a phone. No game code changed.
+- Done: audit. Release timing on a 2-core cloud server, seed 42 at spawn: generate 0.66 ms, mesh 1.4 ms, 3800 vertices per chunk.
+- In progress: round 1.
+- Not tested: nothing on a phone.
 
 ## Next steps (so anyone can continue)
 
-- Round 1 (cheap): more background threads (Bevy default is 25% of cores, max 4), raise `MAX_TASKS` (6 per frame), edit/water remesh off the main thread, meshes `RENDER_WORLD` only (check culling), release `lto` + `codegen-units=1`.
-- Round 2 (bigger): packed vertices (44 bytes now), compressed chunk sections (64 KB each now), bitmask greedy meshing, section occlusion culling.
+- Branch `claude/optimization`, round 1 items in order.
