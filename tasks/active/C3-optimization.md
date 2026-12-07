@@ -13,10 +13,11 @@
 
 ## Status
 
-- Done: claimed.
-- In progress: audit.
-- Not tested: nothing built.
+- Done: audit. Not optimized yet. Release timing on a 2-core cloud server, seed 42 at spawn: generate 0.66 ms, mesh 1.4 ms, 3800 vertices per chunk.
+- In progress: waiting for Sami to pick.
+- Not tested: nothing on a phone. No game code changed.
 
 ## Next steps (so anyone can continue)
 
-- Start at Plan step 1. No game code until Sami picks.
+- Round 1 (cheap): more background threads (Bevy default is 25% of cores, max 4), raise `MAX_TASKS` (6 per frame), edit/water remesh off the main thread, meshes `RENDER_WORLD` only (check culling), release `lto` + `codegen-units=1`.
+- Round 2 (bigger): packed vertices (44 bytes now), compressed chunk sections (64 KB each now), bitmask greedy meshing, section occlusion culling.
