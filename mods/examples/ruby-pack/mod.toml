@@ -1,0 +1,5 @@
+id = "ruby-pack"
+name = "Ruby pack"
+version = "1.0"
+description = "Example package: adds a ruby block with its own 16x16 texture."
+weight = "light"

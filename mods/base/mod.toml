@@ -1,0 +1,5 @@
+id = "base"
+name = "Base game"
+version = "0.13.0"
+description = "The default cube world: blocks, terrain, day length."
+weight = "light"

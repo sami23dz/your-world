@@ -50,6 +50,10 @@ fn tone<const N: usize>(tones: [f32; N], x: u32, y: u32, seed: u32, cluster: (u3
 
 /// Color and alpha of one texture pixel. `face`: 0 top, 1 side, 2 bottom.
 fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32) -> ([f32; 3], u8) {
+    if let Some(pixels) = block.custom.as_ref().and_then(|c| c[face].as_ref()) {
+        let at = ((py * TILE + px) * 4) as usize;
+        return ([pixels[at] as f32, pixels[at + 1] as f32, pixels[at + 2] as f32], pixels[at + 3]);
+    }
     let (x, y) = (px * GRID / TILE, py * GRID / TILE);
     let base = hex([block.top, block.side, block.bottom][face]);
     let soil = |color: u32| {
@@ -521,6 +525,17 @@ mod tests {
         assert!(solid > 0, "the buried centre is drawn solid");
         assert!(cutout > 0, "the outside stays see-through");
         assert_eq!(cube(1)[OPAQUE], 0);
+    }
+
+    #[test]
+    fn mod_textures_replace_the_generated_pixels() {
+        let mut r = crate::mods::base_mod().unwrap();
+        let red: Vec<u8> = (0..TILE * TILE).flat_map(|_| [200, 10, 20, 255]).collect();
+        assert!(r.retexture("stone", [None, Some(red), None]));
+        let stone = &r.blocks[r.id("stone") as usize - 1];
+        assert_eq!(pixel(stone, 1, 3, 4, 0), ([200.0, 10.0, 20.0], 255));
+        assert_ne!(pixel(stone, 0, 3, 4, 0).0, [200.0, 10.0, 20.0]);
+        assert!(!r.retexture("nothing", [None, None, None]));
     }
 
     #[test]

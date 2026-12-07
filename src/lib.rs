@@ -1,6 +1,7 @@
 pub mod clock;
 pub mod generate;
 pub mod mods;
+pub mod package;
 pub mod noise;
 pub mod save;
 pub mod water;
@@ -78,10 +79,12 @@ pub fn main() {
                 controls::build_hud.run_if(menu::hud_visible),
                 controls::read_input.run_if(menu::playing),
                 clock::tick_clock,
+                material::blow,
                 menu::drift.run_if(menu::in_menu),
                 player::move_player.run_if(menu::playing),
                 sky::update,
                 lighting::update,
+                lighting::apply_ssao,
                 particles::update,
                 player::edit_blocks.run_if(menu::playing),
                 player::run_mods.run_if(menu::playing),
@@ -89,13 +92,12 @@ pub fn main() {
                 stream::stream_chunks,
                 stream::hide_caves,
                 stream::auto_quality,
-                horizon::stream_horizon,
-                horizon::fit_camera,
                 player::show_status.run_if(menu::playing),
                 controls::update_hud.run_if(menu::hud_visible),
                 save::autosave.run_if(menu::playing),
             )
                 .chain(),
         )
+        .add_systems(Update, (horizon::stream_horizon, horizon::fit_camera))
         .run();
 }

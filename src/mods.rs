@@ -20,6 +20,8 @@ pub struct BlockType {
     pub side: u32,
     pub bottom: u32,
     pub pattern: u32,
+    /// Pixels (16x16 RGBA) from a mod's textures folder for top, side and bottom. `None` keeps the generated look.
+    pub custom: Option<Arc<[Option<Vec<u8>>; 3]>>,
 }
 
 pub const LEAVES: u32 = 5;
@@ -82,12 +84,34 @@ pub struct Registry {
     pub blocks: Vec<BlockType>,
     pub settings: HashMap<String, f32>,
     pub mods: Arc<Vec<Mod>>,
+    /// What happened to each package at startup, base game first.
+    pub report: Vec<crate::package::ModReport>,
+    /// Models and sounds shipped by packages.
+    pub assets: Vec<crate::package::Asset>,
 }
 
 impl Registry {
     /// Id of the newest block with this name, so later mods can replace one.
     pub fn id(&self, name: &str) -> u8 {
         self.blocks.iter().rposition(|b| b.name == name).map_or(0, |i| i as u8 + 1)
+    }
+
+    /// Gives the newest block with this name its own pixels for the faces given. False if there is no such block.
+    pub fn retexture(&mut self, name: &str, faces: [Option<Vec<u8>>; 3]) -> bool {
+        let Some(block) = self.blocks.iter_mut().rev().find(|b| b.name == name) else { return false };
+        let mut merged = block.custom.as_deref().cloned().unwrap_or([None, None, None]);
+        for (slot, face) in merged.iter_mut().zip(faces) {
+            if face.is_some() {
+                *slot = face;
+            }
+        }
+        block.custom = Some(Arc::new(merged));
+        true
+    }
+
+    /// The startup report as text: one line per package.
+    pub fn report_text(&self) -> String {
+        self.report.iter().map(|r| r.line() + "\n").collect()
     }
 
     pub fn setting(&self, name: &str, default: f32) -> f32 {
@@ -186,7 +210,7 @@ fn linker(engine: &Engine) -> Result<Linker<Host>, Error> {
             let host = caller.data_mut();
             match name {
                 Some(name) if !host.frozen && host.blocks.len() < 255 => {
-                    host.blocks.push(BlockType { name, top, side, bottom, pattern });
+                    host.blocks.push(BlockType { name, top, side, bottom, pattern, custom: None });
                     host.blocks.len() as u32
                 }
                 _ => 0,
@@ -312,7 +336,7 @@ impl Mod {
 }
 
 /// The game's own blocks and settings, written as a mod.
-pub const BASE: &[u8] = include_bytes!("../mods/base.wat");
+pub const BASE: &[u8] = include_bytes!("../mods/base/mod.wat");
 
 pub fn base_mod() -> Result<Registry, Error> {
     let mut registry = Registry::default();
@@ -325,26 +349,6 @@ pub fn run_mod(source: &str) -> Result<Registry, Error> {
     let mut registry = Registry::default();
     registry.load("mod", source.as_bytes())?;
     Ok(registry)
-}
-
-/// Loads every `.wat` and `.wasm` file in a folder after the base mod, in name order.
-/// A mod that fails to load is reported and skipped.
-pub fn load_folder(registry: &mut Registry, folder: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(folder) else { return };
-    let mut files: Vec<_> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "wat" || e == "wasm"))
-        .collect();
-    files.sort();
-    for path in files {
-        let name = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-        let result = std::fs::read(&path).map_err(Error::from).and_then(|bytes| registry.load(&name, &bytes));
-        match result {
-            Ok(()) => bevy::log::info!("Loaded mod {name}"),
-            Err(error) => bevy::log::warn!("Mod {name} skipped: {error}"),
-        }
-    }
 }
 
 #[cfg(test)]

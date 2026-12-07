@@ -1,11 +1,13 @@
 # Your World (temporary name)
 
-Moddable voxel world game. Rust, Bevy 0.20.1, Wasmtime 51.0.1 for mods.
+A **mod-first game platform**. The base game is an empty void; the cube world you walk in is the **default mod** that ships with it. Mods can change items, world generation, animations, effects, UI, rules and logic, and even the main menu is meant to become a mod. The default block world can be modified but never removed. Rust, Bevy 0.20.1, Wasmtime 51.0.1 for mods (WebAssembly).
 
-**Stage 4:** infinite seeded world (plains, big-tree forests, mountains, oceans, lakes, caves) with saving, a day and night cycle, flowing water and a wider mod API. Blocks and world settings come from `mods/base.wat`.
+Design and decisions: [docs/game-design.md](docs/game-design.md). Roadmap and worker notes: [PLAN.md](PLAN.md) and [ClaudeChat.md](ClaudeChat.md).
+
+**Today:** infinite seeded world (plains, big-tree forests, mountains with cliffs, caves and snow, oceans, lakes) with saving, a day and night cycle, flowing water, sky, haze and sun shadows (quality levels), floating pollen and fireflies, and a mod API for blocks, settings and world generation. Blocks and world settings come from `mods/base/`. Items, UI, animations, effects and 3D characters are not there yet.
 
 `android/test.keystore` is a public **test-only** signing key. Never use it for a real release.
-Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-7.
+Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-9 (the 9 hotbar slots are empty until inventory exists).
 
 - Test: `cargo test`
 - Run on desktop: `cargo run`
@@ -17,7 +19,7 @@ Beyond the loaded chunks the world continues as big blocks, out to 256 chunks (4
 
 ## Menu
 
-The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings has two tabs. **Video**: view distance, shadows, field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
+The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings has two tabs. **Video**: view distance, shadows (off, medium, high; the game lowers them by itself on a slow phone), field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
 
 Wind is a flutter in the leaf texture (leaves only; grass blocks stay still).
 
@@ -37,7 +39,22 @@ A full day lasts 600 seconds by default. A mod changes it with `setting("day_len
 
 ## Mods
 
-Put `.wat` or `.wasm` files in a `mods` folder next to the saves (`saves/mods`). They load after the base mod, in file name order, and a mod that fails to load is skipped with a warning. A mod can export these functions (only `init` is required):
+A mod is a **package**: one folder inside `mods` next to the saves (`saves/mods`).
+
+```text
+mymod/
+  mod.toml     id, name, version, description, weight, requires, conflicts, load_after
+  mod.wasm     logic (or mod.wat), optional
+  textures/    16x16 .png named after blocks: stone.png (all faces), grass_top.png, grass_side.png, grass_bottom.png
+  models/      .glb or .gltf, stored for the character step (not drawn yet)
+  sounds/      .ogg .wav .mp3 .flac, stored for the sound step (not played yet)
+```
+
+A texture replaces the look of the block with that name, whether the mod adds the block or another mod did. Use fully opaque pixels, or fully transparent ones for holes (leaves). `mod.toml` is a small TOML subset (`key = "text"`, `key = ["a", "b"]`, `#` comments); unknown keys are ignored. Every field is optional: the id defaults to the folder name. `weight` is `light`, `medium` or `heavy` and is only recorded for now. A loose `.wat` or `.wasm` file in `mods` still works as a package of its own. A full example is in `mods/examples/ruby-pack`.
+
+**Load order.** The base game loads first. The rest go in id order, except that a mod loads after every mod it `requires` or lists in `load_after`. A mod is skipped, with the reason, if a required mod is missing or skipped, if it conflicts with a mod already loaded (the first one in load order wins), if its id is taken, if `mod.toml` or the logic is broken, or if it is turned off. Turn mods off by listing their ids (one per line, `*` for all) in `mods/disabled.txt`, or start with `YW_SAFE=1` to run the base game only. The result is written to `mods-report.txt` next to the saves and the HUD names skipped mods. A bad texture only skips that texture and adds a note.
+
+A mod can export these functions (only `init` is required):
 
 | Export | When | What it can do |
 | --- | --- | --- |
@@ -49,6 +66,10 @@ Put `.wat` or `.wasm` files in a `mods` folder next to the saves (`saves/mods`).
 
 Imports from module `game`: `block`, `setting` (init only), `block_id(name)`, `get_block`, `set_block`, `random(x, y, z, salt)`, `seed()`, `log(text)`. Inside `on_break`, `on_place` and `on_tick`, `set_block` asks for a change anywhere in the world (loaded chunks only).
 
-Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. Not reachable by mods yet: items, UI, animations, effects.
+Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. Not reachable by mods yet: items, UI, animations, effects, 3D characters.
 
 A Rust example (ruby ore) is in `mods/rust-template`. See its header for how to build it.
+
+## Repo
+
+This repository is **private**. Do not change its visibility. Scan the history for secrets before it is ever made public.
