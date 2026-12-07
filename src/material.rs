@@ -36,6 +36,9 @@ pub struct BlockMaterial {
     /// The square the real chunks cover: min x, min z, max x, max z. The horizon is cut out of it.
     #[uniform(7)]
     pub cover: Vec4,
+    /// Soft light around the player underground: x strength, y reach in blocks.
+    #[uniform(8)]
+    pub lamp: Vec4,
     /// x is the time that moves the leaves. Both the picture and the AO pass read it.
     #[uniform(6)]
     pub wind: Vec4,

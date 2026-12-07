@@ -17,7 +17,7 @@ The only roadmap. Sami assigns tasks; do not skip ahead. Each step ends with som
 
 ## Done outside the steps
 
-Infinite seeded world, saving, day and night, flowing water, sky and haze, sun shadows with quality levels, pollen and fireflies, leaf wind, main menu, settings with a button editor (`Theme` is ready to be opened to mods), horizon out to 4 km with gradual detail, view distance up to 32 chunks. Screen-space AO is in the code but switched off. Nothing visual has been tested on a real phone yet.
+Infinite seeded world, saving, day and night, flowing water, sky and haze, sun shadows with quality levels, pollen and fireflies, leaf wind, main menu, settings with a button editor (`Theme` is ready to be opened to mods), horizon out to 4 km with gradual detail, view distance up to 32 chunks, a soft glow in caves. Screen-space AO is in the code but switched off. Nothing visual has been tested on a real phone yet.
 
 Worlds screen: a list of worlds, New world and Edit forms with tabs (name, seed, mods per world, game mode), duplicate and delete (see `systems/menu-and-settings.md`).
 
@@ -28,4 +28,4 @@ Suggested by workers, not decided by Sami:
 - Horizon: an Auto mode by frame rate, a smooth blend between rings, showing player edits.
 - A pause menu with a way back to the menu and settings in game (today a world can only be left by restarting the app); a hotbar and inventory (the 9 slots are empty).
 - A mod hook for `Theme` (looks only, never settings logic).
-- Water shader; wind in the vertex shader; soft light in caves.
+- Water shader; wind in the vertex shader; light that spreads from cave mouths.
