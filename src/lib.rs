@@ -14,6 +14,8 @@ mod particles;
 mod material;
 mod menu;
 mod player;
+pub mod settings;
+mod settings_ui;
 mod render;
 mod sky;
 mod stream;
@@ -48,15 +50,33 @@ pub fn main() {
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<lighting::Quality>()
         .insert_resource(bevy::light::DirectionalLightShadowMap { size: 1024 })
+        .insert_resource(settings::Settings::load())
+        .init_resource::<menu::Theme>()
+        .init_resource::<settings_ui::OpenTab>()
+        .init_resource::<controls::Editing>()
         .init_resource::<controls::Intent>()
         .init_resource::<controls::Fingers>()
         .add_systems(Startup, (player::setup, sky::spawn, lighting::spawn, particles::spawn).chain())
         .add_observer(menu::activate)
-        .add_systems(Update, (menu::show, menu::highlight).chain())
+        .add_observer(settings_ui::press)
         .add_systems(
             Update,
             (
-                controls::build_hud.run_if(menu::playing),
+                menu::show,
+                menu::highlight,
+                menu::sync_hud,
+                settings_ui::refresh_values,
+                settings_ui::update_hint,
+                settings_ui::drag_controls.run_if(settings_ui::editing),
+                settings::save_settings,
+                settings::apply_fov,
+            )
+                .chain(),
+        )
+        .add_systems(
+            Update,
+            (
+                controls::build_hud.run_if(menu::hud_visible),
                 controls::read_input.run_if(menu::playing),
                 clock::tick_clock,
                 material::blow,
@@ -73,7 +93,7 @@ pub fn main() {
                 stream::hide_caves,
                 stream::auto_quality,
                 player::show_status.run_if(menu::playing),
-                controls::update_hud.run_if(menu::playing),
+                controls::update_hud.run_if(menu::hud_visible),
                 save::autosave.run_if(menu::playing),
             )
                 .chain(),
