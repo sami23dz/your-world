@@ -344,7 +344,7 @@ impl Builder {
             return None;
         }
         Some(
-            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
                 .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
                 .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
                 .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.layers)
