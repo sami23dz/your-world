@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Textures: dirt is a lighter, warmer brown with softer grain; grass blocks show soil with a ragged green fringe on the sides and soil underneath (C2).
 - Fixed the button editor: -, +, Reset and Done did nothing because the on-screen controls layer blocked taps (C2).
 - Worlds screen: Play opens a list of worlds; New world and Edit forms with World, Mods and Game tabs; rename, duplicate, delete; mods can be turned off per world; old save moved in as "My world" (C1).
 - Soft warm light in caves: a glow around the player that fades in underground (C2).
