@@ -1,11 +1,13 @@
 # Your World (temporary name)
 
-Moddable voxel world game. Rust, Bevy 0.20.1, Wasmtime 51.0.1 for mods.
+A **mod-first game platform**. The base game is an empty void; the cube world you walk in is the **default mod** that ships with it. Mods can change items, world generation, animations, effects, UI, rules and logic, and even the main menu is meant to become a mod. The default block world can be modified but never removed. Rust, Bevy 0.20.1, Wasmtime 51.0.1 for mods (WebAssembly).
 
-**Stage 4:** infinite seeded world (plains, big-tree forests, mountains, oceans, lakes, caves) with saving, a day and night cycle, flowing water and a wider mod API. Blocks and world settings come from `mods/base.wat`.
+Design and decisions: [docs/game-design.md](docs/game-design.md). Roadmap and worker notes: [PLAN.md](PLAN.md) and [ClaudeChat.md](ClaudeChat.md).
+
+**Today:** infinite seeded world (plains, big-tree forests, mountains with cliffs, caves and snow, oceans, lakes) with saving, a day and night cycle, flowing water, sky, haze and sun shadows (quality levels), floating pollen and fireflies, and a mod API for blocks, settings and world generation. Blocks and world settings come from `mods/base.wat`. Items, UI, animations, effects and 3D characters are not there yet.
 
 `android/test.keystore` is a public **test-only** signing key. Never use it for a real release.
-Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-7.
+Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-9 (the 9 hotbar slots are empty until inventory exists).
 
 - Test: `cargo test`
 - Run on desktop: `cargo run`
@@ -13,7 +15,7 @@ Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-7.
 
 ## Menu
 
-The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings has two tabs. **Video**: view distance, shadows, field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
+The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings has two tabs. **Video**: view distance, shadows (off, medium, high; the game lowers them by itself on a slow phone), field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
 
 Wind is a flutter in the leaf texture (leaves only; grass blocks stay still).
 
@@ -45,6 +47,10 @@ Put `.wat` or `.wasm` files in a `mods` folder next to the saves (`saves/mods`).
 
 Imports from module `game`: `block`, `setting` (init only), `block_id(name)`, `get_block`, `set_block`, `random(x, y, z, salt)`, `seed()`, `log(text)`. Inside `on_break`, `on_place` and `on_tick`, `set_block` asks for a change anywhere in the world (loaded chunks only).
 
-Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. Not reachable by mods yet: items, UI, animations, effects.
+Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. Not reachable by mods yet: items, UI, animations, effects, 3D characters.
 
 A Rust example (ruby ore) is in `mods/rust-template`. See its header for how to build it.
+
+## Repo
+
+This repository is **private**. Do not change its visibility. Scan the history for secrets before it is ever made public.

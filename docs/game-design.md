@@ -1,0 +1,46 @@
+# Your World - Game Design
+
+Temporary name. Owner and designer: Sami (solo vibe coder, not profit-driven, in no hurry).
+
+> Note from C1: the original "Your World - Game Design" document was not available to me. This file is rebuilt from what Sami told us in chat plus the decisions in ClaudeChat.md. Sami: please compare it with your original and tell us what is missing or wrong.
+
+## What it is
+
+A **mod-first game platform**, not a block game. The base game is an empty void. The cube world is only the **default mod**. Mods can change anything: items, world generation, animations, effects, UI, rules and logic (for example what happens on death, or inheritable generational superpowers with clans). Even the main menu is meant to be a mod. Minecraft and Roblox are analogies only, never something to copy, and no Minecraft assets go in the repo or the APK.
+
+Why: Sami wants a game where anything he or others imagine can be made, without ideas being turned down by other games.
+
+## Decisions
+
+- **Tech:** Rust (firm requirement), Bevy (one pinned version), Wasmtime for mods (WebAssembly). The mod API stays independent of Bevy types so engine upgrades never break mods.
+- **Platforms:** Android first (test phone: Redmi Note 11 Pro 5G, any average phone counts), PC later, cross-play. Offline for now.
+- **Priorities:** modding built in from the first line, then beautiful visuals, then performance through graphics settings. The game is not weakened for very weak phones.
+- **Style:** vivid, cozy fantasy-medieval cube world, 16x16 pixel-art textures (detailed but clean, Minecraft-like balance of noise), warm palette. Nature sounds only for now; music later.
+- **Default world rule:** the block world can be modified but can never be removed. Mods may add non-block shapes, but the blocky look of the base world stays.
+- **Characters:** stylized 3D (model, skeleton, animations), not AAA realism. Mods declare how heavy they are; the game accepts or rejects them per device. Avatar customization is not designed yet.
+- **Servers:** player-hosted only. No official servers, moderation or ads. Joining a server asks before downloading its mods (auto-download is a setting). Friends can join over hotspot or online. Mods are shared by players outside the game.
+- **Mod conflicts:** flexible load order; the game flags conflicting systems and lets the owner pick parts.
+- **Safety:** a player can always switch to "base only" (safe mode) to recover from a broken mod. Fuel limits per call exist; memory, entity and effect caps come later.
+
+## Default game
+
+- Infinite seeded open world, fully buildable and destructible. Random spawn per seed, start with nothing.
+- First and third person. Modes: survival (crafting, health, hunger), creative, hardcore. Floating blocks (no block physics) for now.
+- Day is 10 minutes by default (a mod can change it). Planned: seasons, weather, 365-day years, no aging by default (mods can add aging and size changes).
+- Death: respawn, keeping or losing items by setting (mods can change it).
+- Block changes persist; water flows; caves should be softly lit later.
+- Biomes: plains, big-tree forests (trees from tiny to house-sized to tower-sized), mountains with cliffs, caves and snow, oceans, lakes. Later: snow and desert (a huge golden desert). Clear biome borders.
+- Later: zombies, skeleton archers and fighters, maybe elves and mythical creatures; fantasy medieval villages of all sizes (some walled) with shops, a town hall, guards and residents who turn hostile if attacked; random structures.
+- UI: carefully designed to match the vibe (circles, a square menu button top right), no generic controls. Mods can add, remove and redesign UI.
+
+## Open questions
+
+- Does the block lock apply to every world, or only the default one (could a creator make a blockless racing game)?
+- Avatar customization.
+- Final name.
+- License and how the game is published or sold.
+- Store rules for downloading and running mod code on Android (must be checked before any store release).
+
+## Visual targets
+
+Big grassy lands and hills, big trees, snowy mountains touching clouds, a huge golden desert, sky and fog that feel alive.
