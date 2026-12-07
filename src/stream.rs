@@ -23,7 +23,11 @@ use crate::world::{CHUNK, Chunk, World, chunk_of};
 
 /// View distance in chunks, adjusted automatically within these limits.
 pub const MIN_VIEW: i32 = 3;
-pub const MAX_VIEW: i32 = 8;
+/// The most a player can choose by hand. Every chunk holds 64 KB of blocks, so 32 chunks is
+/// about 280 MB: fine on a PC, a real choice on a phone.
+pub const MAX_VIEW: i32 = 32;
+/// The most Auto will ever pick.
+pub const AUTO_MAX_VIEW: i32 = 8;
 pub const START_VIEW: i32 = 5;
 
 /// Where the distance haze starts and where it hides the end of the loaded world.
@@ -302,10 +306,10 @@ pub fn auto_quality(
                 quality.shadows -= 1;
                 *raised_again = now + 90.0;
             }
-            -1 if auto_view => terrain.view = (terrain.view - 1).max(MIN_VIEW),
+            -1 if auto_view => terrain.view = (terrain.view - 1).clamp(MIN_VIEW, AUTO_MAX_VIEW),
             1 if auto_view && terrain.view < 6 => terrain.view += 1,
             1 if auto_shadows && quality.shadows < 1 && now > *raised_again => quality.shadows = 1,
-            1 if auto_view && terrain.view < MAX_VIEW => terrain.view += 1,
+            1 if auto_view && terrain.view < AUTO_MAX_VIEW => terrain.view += 1,
             1 if auto_shadows && quality.shadows < MAX_SHADOWS && now > *raised_again => quality.shadows = MAX_SHADOWS,
             _ => {}
         }
