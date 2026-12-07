@@ -33,6 +33,9 @@ pub struct BlockMaterial {
     /// Haze colour on the sun's side, and the amount of low mist in alpha.
     #[uniform(5)]
     pub warm: LinearRgba,
+    /// The square the real chunks cover: min x, min z, max x, max z. The horizon is cut out of it.
+    #[uniform(6)]
+    pub cover: Vec4,
     pub kind: Kind,
 }
 

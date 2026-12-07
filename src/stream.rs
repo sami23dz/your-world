@@ -14,7 +14,7 @@ use bevy::{
 use crate::Blocks;
 use crate::generate::Generator;
 use crate::lighting::{MAX_SHADOWS, Quality};
-use crate::settings::Settings;
+use crate::settings::{HORIZON_REACH, Settings};
 use crate::material::BlockMaterial;
 use crate::player::Player;
 use crate::render::{Area, ChunkMeshes, DEEP, chunk_mesh};
@@ -275,6 +275,7 @@ pub fn auto_quality(
     mut raised_again: Local<f32>,
     mut materials: ResMut<Assets<BlockMaterial>>,
     settings: Res<Settings>,
+    player: Single<&Player>,
 ) {
     let dt = time.delta_secs().min(0.1);
     // What the player chose stays as chosen; only "Auto" follows the frame rate.
@@ -309,12 +310,22 @@ pub fn auto_quality(
             _ => {}
         }
     }
-    // Haze hides where the loaded world ends.
-    let (start, end) = fog_range(terrain.view);
+    // Haze hides where the loaded world ends, or, with a horizon, where the horizon ends.
+    let reach = HORIZON_REACH[settings.horizon.min(HORIZON_REACH.len() - 1)];
+    let (start, end) = if reach > 0.0 { ((reach * 0.3).min(350.0), reach) } else { fog_range(terrain.view) };
+    // The real chunks: the player's chunk and `view` more on every side.
+    let center = chunk_of(player.feet().floor().as_ivec3());
+    let cover = Vec4::new(
+        ((center.x - terrain.view) * CHUNK) as f32,
+        ((center.y - terrain.view) * CHUNK) as f32,
+        ((center.x + terrain.view + 1) * CHUNK) as f32,
+        ((center.y + terrain.view + 1) * CHUNK) as f32,
+    );
     for (_, material) in materials.iter_mut() {
-        if material.range.y != end {
+        if material.range.y != end || material.cover != cover {
             material.range.x = start;
             material.range.y = end;
+            material.cover = cover;
         }
     }
 }

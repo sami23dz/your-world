@@ -7,7 +7,6 @@ pub mod water;
 pub mod world;
 
 mod controls;
-#[allow(dead_code)]
 mod horizon;
 mod lighting;
 mod particles;
@@ -90,6 +89,8 @@ pub fn main() {
                 stream::stream_chunks,
                 stream::hide_caves,
                 stream::auto_quality,
+                horizon::stream_horizon,
+                horizon::fit_camera,
                 player::show_status.run_if(menu::playing),
                 controls::update_hud.run_if(menu::hud_visible),
                 save::autosave.run_if(menu::playing),

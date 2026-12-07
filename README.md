@@ -11,6 +11,10 @@ Desktop keys: WASD, right-drag to look, Q break, E place, Space, Shift, 1-7.
 - Run on desktop: `cargo run`
 - Android: every push to `main` builds an APK (see Releases).
 
+## Horizon
+
+Beyond the loaded chunks the world continues as big blocks, out to 256 chunks (4 km) at the highest Horizon setting (Settings, Video; Off, 16, 32, 64, 128 or 256 chunks, default 64). It is built in five rings of 4, 8, 16, 32 and 64 block cells, each ring twice as far and twice as coarse as the one inside it, so every ring costs about the same. Far land is built straight from the seeded generator on background threads (nothing has to be visited first), uses the real block colors, shows trees as boxes shaped like the real trees, and fades into the sky with the same haze. The real chunks cover it where they overlap; the code is in `src/horizon.rs`, and `Generator::far_trees` gives a tree's boxes without building a chunk.
+
 ## Menu
 
 The game opens on a main menu (Play, Settings, Quit, a sharp-cornered black panel at the bottom left; buttons glow white on hover; version at the bottom right) over a slow flight around the world, with moving clouds and wind in the leaves. Play drops you where you left off, at the time you left. Settings has two tabs. **Video**: view distance, shadows, field of view. **Controls**: look sensitivity, invert vertical, and "Move and resize buttons", an editor where you drag the touch buttons anywhere and resize them with - and +. Changes apply live and are saved to `settings.txt` next to the world save (bad values are clamped, never fatal). How the menus look lives in `menu::Theme` (looks only, no settings logic), ready to be opened to mods later.
