@@ -62,6 +62,12 @@ pub fn levels_for(reach: f32) -> usize {
     (0..LEVELS).take_while(|&l| outer(l) <= reach).count()
 }
 
+/// Where a level's land is first drawn. It starts under the finer ring before it, so a
+/// cliff on the border has something behind it instead of a slit of sky.
+fn reach_in(level: usize) -> f32 {
+    inner(level) * 0.8
+}
+
 /// Nearest and farthest distance from a point to a tile.
 fn span(level: usize, tile: IVec2, eye: Vec2) -> (f32, f32) {
     let size = tile_size(level) as f32;
@@ -328,8 +334,13 @@ impl TileData {
     }
 
     pub fn into_mesh(self, level: usize) -> Mesh {
-        // Where the ring starts and ends, for the shader to cut along.
-        let ring = vec![[inner(level), outer(level)]; self.positions.len()];
+        // Where the ring starts and ends, for the shader to cut along. Trees do not overlap:
+        // they would show twice.
+        let ring: Vec<[f32; 2]> = self
+            .flags
+            .iter()
+            .map(|f| [if f[0] > 0.5 { inner(level) } else { reach_in(level) }, outer(level)])
+            .collect();
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, ring)
@@ -388,6 +399,11 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 Kind::Mountain => (look(palette.grass, "grass", false), look(palette.stone, "stone", true)),
             };
             let (wx, wz) = (origin.x + i * s, origin.y + j * s);
+            // Ridges catch the light and gullies stay dim, so far rock shows its shape.
+            let rock = c.kind == Kind::Mountain;
+            let relief = (c.top * 4 - around.iter().map(|n| n.top).sum::<i32>()) as f32 / (4 * s) as f32;
+            let shape = if rock { 1.0 + (relief * 0.22).clamp(-0.3, 0.18) } else { 1.0 };
+            let tint = |look: ([f32; 3], u32), x: i32, z: i32| tint(look, x, z).map(|v| v * shape);
             data.quad(
                 [Vec3::new(x0, y, z0), Vec3::new(x0, y, z1), Vec3::new(x1, y, z1), Vec3::new(x1, y, z0)],
                 Vec3::Y,
@@ -414,6 +430,13 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                     };
                     let corners = [Vec3::new(a.0, top, a.1), Vec3::new(b.0, top, b.1), Vec3::new(b.0, bottom, b.1), Vec3::new(a.0, bottom, a.1)];
                     data.quad(corners, Vec3::new(dx as f32, 0.0, dz as f32), tint(look, wx, wz), look.1);
+                    // Rock walls darken toward their foot.
+                    if rock {
+                        let n = data.colors.len();
+                        for color in &mut data.colors[n - 2..] {
+                            color[..3].iter_mut().for_each(|v| *v *= 0.7);
+                        }
+                    }
                 };
                 // Summits are white all over, which is what shows from below.
                 match cap {
@@ -556,7 +579,7 @@ pub fn stream_horizon(
     horizon.tiles.retain(|&(level, tile), slot| {
         let slack = tile_size(level) as f32 * 0.5;
         let (near, far) = span(level, tile, eye);
-        let keep = level < levels && near < outer(level) + slack && far > inner(level) - slack;
+        let keep = level < levels && near < outer(level) + slack && far > reach_in(level) - slack;
         if let (false, Slot::Ready(entity)) = (keep, &*slot) {
             commands.entity(*entity).despawn();
         }
@@ -600,7 +623,7 @@ pub fn stream_horizon(
             for x in first.x..=last.x {
                 let tile = IVec2::new(x, z);
                 let (near, far) = span(level, tile, eye);
-                if near < outer(level) && far > inner(level) && !horizon.tiles.contains_key(&(level, tile)) {
+                if near < outer(level) && far > reach_in(level) && !horizon.tiles.contains_key(&(level, tile)) {
                     wanted.push((near, level, tile));
                 }
             }

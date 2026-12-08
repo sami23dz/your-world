@@ -17,3 +17,5 @@ The current horizon is a simplified representation (generator plus a summary of 
 First look at screenshots ([before set](../screenshots/c1-horizon-before/README.md)): the far trees being smooth, untextured and bigger than real trees is clearly visible and swaps in plain view; ring bands and a lighting seam are not obvious in stills (not tested while moving); missing edits is confirmed by the code.
 
 These are known review concerns, not approved implementation tasks. See [the visual rendering review](../reviews/2026-12-07-visual-rendering-review.md). Capture and profile before selecting a fix.
+
+Each ring starts a little under the finer one before it (from 0.8 of that distance), so cliffs on a ring border show no sky through them; trees do not overlap. Far mountain rock is shaded by shape (ridges lighter, gullies dimmer, walls darker at the foot).
