@@ -4,7 +4,7 @@ A **mod-first game platform**. The base game is an empty void; the cube world yo
 
 Rust, Bevy 0.20.1, Wasmtime 51.0.1 for mods (WebAssembly). Android first, PC later. The repo is **private**: do not change its visibility.
 
-**Today:** infinite seeded world (plains, big-tree forests, mountains with cliffs, caves and snow, oceans, lakes), saving, day and night, flowing water, sky, haze and sun shadows, pollen and fireflies, leaf wind, a main menu with settings, a horizon out to 4 km, and a mod API for block/settings registration, chunk generation and gameplay hooks. Items, mod-defined UI, animation/effect hooks and 3D characters are not implemented yet.
+**Today:** infinite seeded world (grassland, broadleaf and pine forests, desert, tall snowy mountains, rivers, caves, oceans, lakes), saving, day and night, flowing water, sky, haze and sun shadows, pollen and fireflies, leaf wind, a main menu with settings, a horizon out to 4 km, and a mod API for block/settings registration, chunk generation and gameplay hooks. Items, mod-defined UI, animation/effect hooks and 3D characters are not implemented yet.
 
 ## Run
 

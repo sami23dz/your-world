@@ -155,7 +155,7 @@ pub fn load_world(
     let saved_time = saved.as_ref().map_or(crate::clock::START_TIME, |s| s.time);
     let day_length = registry.setting("day_length", 600.0);
     let mut clock = Clock::new(if play { saved_time } else { MENU_TIME }, day_length);
-    let generator = Generator::new(seed, &registry);
+    let generator = Generator::new(seed, &registry).with_recipe(info.recipe);
     let spawn = generator.spawn();
     // For repeatable screenshots: freeze the clock at YW_TIME (0 to 1, 0.3 is morning).
     if let Some(time) = std::env::var("YW_TIME").ok().and_then(|v| v.parse().ok()) {
@@ -204,7 +204,7 @@ pub fn load_world(
         let row = (registry.id(name) as usize).saturating_sub(1);
         layout.far(row, side as usize)
     });
-    let far_edits = crate::horizon::FarEdits::new(registry.id("leaves"), registry.id("water"));
+    let far_edits = crate::horizon::FarEdits::new([registry.id("leaves"), registry.id("pine_leaves")], registry.id("water"));
     commands.insert_resource(Horizon::new(far, palette, far_edits));
     commands.insert_resource(Blocks(registry.blocks));
 

@@ -2,6 +2,7 @@
 //! its save (`world.yw`) and a small text file (`world.txt`) with its name, seed, game mode,
 //! dates and the mods that are turned off for it.
 
+use crate::generate::{CLASSIC, LATEST};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -57,6 +58,8 @@ pub struct WorldInfo {
     pub played: u64,
     /// Ids of mods turned off in this world.
     pub off: Vec<String>,
+    /// Which land the world is made of. See `generate::LATEST`.
+    pub recipe: u32,
 }
 
 pub fn dir(base: &Path) -> PathBuf {
@@ -130,18 +133,19 @@ fn unique_id(base: &Path, name: &str) -> String {
 
 fn to_text(info: &WorldInfo) -> String {
     format!(
-        "name={}\nseed={}\nmode={}\ncreated={}\nplayed={}\noff={}\n",
+        "name={}\nseed={}\nmode={}\ncreated={}\nplayed={}\noff={}\nrecipe={}\n",
         info.name,
         info.seed,
         info.mode.key(),
         info.created,
         info.played,
-        info.off.join(",")
+        info.off.join(","),
+        info.recipe
     )
 }
 
 fn from_text(id: &str, text: &str) -> Option<WorldInfo> {
-    let mut info = WorldInfo { id: id.into(), name: id.into(), seed: 0, mode: Mode::default(), created: 0, played: 0, off: Vec::new() };
+    let mut info = WorldInfo { id: id.into(), name: id.into(), seed: 0, mode: Mode::default(), created: 0, played: 0, off: Vec::new(), recipe: CLASSIC };
     let mut has_seed = false;
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else { continue };
@@ -154,6 +158,7 @@ fn from_text(id: &str, text: &str) -> Option<WorldInfo> {
             "mode" => info.mode = Mode::from_key(value.trim()),
             "created" => info.created = value.trim().parse().unwrap_or(0),
             "played" => info.played = value.trim().parse().unwrap_or(0),
+            "recipe" => info.recipe = value.trim().parse().unwrap_or(CLASSIC),
             "off" => info.off = value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect(),
             _ => {}
         }
@@ -192,6 +197,7 @@ pub fn create(base: &Path, name: &str, seed_text: &str, mode: Mode, off: &[Strin
         created: stamp,
         played: stamp,
         off: off.to_vec(),
+        recipe: LATEST,
     };
     write(base, &info)?;
     Ok(info)
@@ -243,8 +249,9 @@ fn migrate(base: &Path) {
         return;
     }
     let Some(seed) = std::fs::read(&old).ok().and_then(|b| crate::save::decode(&b, |_| Some(1))).map(|d| d.seed) else { return };
-    if let Ok(info) = create(base, "My world", &seed.to_string(), Mode::Creative, &[]) {
-        if std::fs::rename(&old, save_path(base, &info.id)).is_err() {
+    if let Ok(mut info) = create(base, "My world", &seed.to_string(), Mode::Creative, &[]) {
+        info.recipe = CLASSIC;
+        if write(base, &info).is_err() || std::fs::rename(&old, save_path(base, &info.id)).is_err() {
             let _ = delete(base, &info.id);
         }
     }
@@ -389,5 +396,11 @@ mod tests {
     fn modes_step_round() {
         assert_eq!(Mode::Creative.step(-1), Mode::Hardcore);
         assert_eq!(Mode::Hardcore.step(1), Mode::Creative);
+    }
+
+    #[test]
+    fn worlds_from_before_recipes_keep_the_classic_land() {
+        assert_eq!(from_text("a", "seed=4\n").unwrap().recipe, CLASSIC);
+        assert_eq!(from_text("a", "seed=4\nrecipe=2\n").unwrap().recipe, LATEST);
     }
 }
