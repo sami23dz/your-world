@@ -202,6 +202,8 @@ const FACES: [([i32; 3], u32, f32, [[f32; 3]; 4]); 6] = [
 pub struct Layout {
     first: Vec<usize>,
     variants: Vec<usize>,
+    /// Blocks with a second, hole-free set of layers (leaves).
+    filled: Vec<bool>,
     pub total: usize,
 }
 
@@ -209,7 +211,7 @@ const LAYER_BUDGET: usize = 240;
 
 impl Layout {
     pub fn new(blocks: &[BlockType]) -> Self {
-        let (mut first, mut variants, mut total) = (Vec::new(), Vec::new(), 0);
+        let (mut first, mut variants, mut filled, mut total) = (Vec::new(), Vec::new(), Vec::new(), 0);
         for (row, block) in blocks.iter().enumerate() {
             let sets = 1 + (block.pattern == LEAVES) as usize;
             let left = blocks.len() - row - 1;
@@ -218,16 +220,22 @@ impl Layout {
             let room = LAYER_BUDGET.saturating_sub(total + left * 3) / (3 * sets);
             let count = wanted.min(room.max(1));
             first.push(total);
+            filled.push(sets == 2);
             variants.push(count);
             total += count * 3 * sets;
         }
-        Layout { first, variants, total: total.max(1) }
+        Layout { first, variants, filled, total: total.max(1) }
     }
 
     /// The layer of one face. `variant` is reduced to the ones this block has.
     pub fn layer(&self, row: usize, face: usize, variant: usize, solid: bool) -> usize {
         let count = self.variants[row];
         self.first[row] + ((solid as usize * count + variant % count) * 3 + face)
+    }
+
+    /// A face for the distant land: the first painting, with no holes in leaves.
+    pub fn far(&self, row: usize, face: usize) -> usize {
+        self.layer(row, face, 0, self.filled[row])
     }
 
     pub fn variants(&self, row: usize) -> usize {

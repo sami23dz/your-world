@@ -79,7 +79,9 @@ fn span(level: usize, tile: IVec2, eye: Vec2) -> (f32, f32) {
 #[derive(Clone, Debug)]
 pub struct Palette {
     /// Top and side color of every block, by id minus one.
-    blocks: Arc<[([f32; 3], [f32; 3])]>,
+    blocks: Arc<[([f32; 3], [f32; 3], [u32; 2])]>,
+    /// Texture layer plus one (zero: none) of the top and side of the named blocks.
+    layers: Arc<HashMap<String, [u32; 2]>>,
     grass: [f32; 3],
     dirt: [f32; 3],
     stone: [f32; 3],
@@ -101,6 +103,7 @@ impl Palette {
         let paint = |name: &str| linear(colors(name).0);
         Palette {
             blocks: Arc::from(Vec::new()),
+            layers: Arc::default(),
             grass: paint("grass"),
             dirt: paint("dirt"),
             stone: paint("stone"),
@@ -117,18 +120,32 @@ impl Palette {
 impl Palette {
     /// Gives the palette the colors of every block (0xRRGGBB top and side, id 1 first), so
     /// whatever the player built shows in its own colors.
-    pub fn with_blocks(mut self, colors: impl IntoIterator<Item = (u32, u32)>) -> Self {
+    pub fn with_blocks(mut self, colors: impl IntoIterator<Item = (u32, u32, [usize; 2])>) -> Self {
         let linear = |rgb: u32| {
             let [_, r, g, b] = rgb.to_be_bytes();
             let c = Color::srgb_u8(r, g, b).to_linear();
             [c.red, c.green, c.blue]
         };
-        self.blocks = colors.into_iter().map(|(top, side)| (linear(top), linear(side))).collect();
+        self.blocks =
+            colors.into_iter().map(|(top, side, l)| (linear(top), linear(side), [l[0] as u32 + 1, l[1] as u32 + 1])).collect();
         self
     }
 
-    fn block(&self, id: u8) -> ([f32; 3], [f32; 3]) {
-        (id as usize).checked_sub(1).and_then(|i| self.blocks.get(i)).copied().unwrap_or(([0.5; 3], [0.5; 3]))
+    /// Texture layers of the blocks the land is made of, by name: `layer(name, side)`.
+    pub fn with_layers(mut self, layer: impl Fn(&str, bool) -> usize) -> Self {
+        let names = ["grass", "dirt", "stone", "sand", "leaves", "snow", "wood"];
+        self.layers = Arc::new(names.map(|n| (n.to_string(), [layer(n, false) as u32 + 1, layer(n, true) as u32 + 1])).into());
+        self
+    }
+
+    fn tex(&self, name: &str, side: bool) -> u32 {
+        self.layers.get(name).map_or(0, |l| l[side as usize])
+    }
+
+    /// Top and side of a block: (color, texture layer plus one).
+    fn block(&self, id: u8) -> (([f32; 3], u32), ([f32; 3], u32)) {
+        let (t, s, l) = (id as usize).checked_sub(1).and_then(|i| self.blocks.get(i)).copied().unwrap_or(([0.5; 3], [0.5; 3], [0, 0]));
+        ((t, l[0]), (s, l[1]))
     }
 }
 
@@ -272,6 +289,8 @@ pub struct TileData {
     /// Set while adding trees: the shader cuts trees exactly at the real chunks' edge.
     tree: bool,
     flags: Vec<[f32; 2]>,
+    /// Blocks a texture repeats over, so small cells show it whole and big ones repeat it.
+    period: u32,
     pub positions: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
@@ -279,26 +298,27 @@ pub struct TileData {
 
 impl TileData {
     /// A flat four-cornered face. `outward` says which side is the front.
-    fn quad(&mut self, corners: [Vec3; 4], outward: Vec3, color: [f32; 3]) {
+    fn quad(&mut self, corners: [Vec3; 4], outward: Vec3, color: [f32; 3], layer: u32) {
         let base = self.positions.len() as u32;
         let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
         self.positions.extend(corners.map(|c| c.to_array()));
         self.colors.extend([[color[0], color[1], color[2], 1.0]; 4]);
-        self.flags.extend([[self.tree as u8 as f32, 0.0]; 4]);
+        let code = if layer > 0 { (self.period.max(1) * 512 + layer) as f32 } else { 0.0 };
+        self.flags.extend([[self.tree as u8 as f32, code]; 4]);
         let order = if normal.dot(outward) >= 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] };
         self.indices.extend(order.map(|i| base + i));
     }
 
-    fn cuboid(&mut self, min: Vec3, max: Vec3, color: [f32; 3], underside: bool) {
+    fn cuboid(&mut self, min: Vec3, max: Vec3, color: [f32; 3], layer: u32, underside: bool) {
         let (a, b) = (min, max);
-        self.quad([Vec3::new(a.x, b.y, a.z), Vec3::new(a.x, b.y, b.z), Vec3::new(b.x, b.y, b.z), Vec3::new(b.x, b.y, a.z)], Vec3::Y, color);
+        self.quad([Vec3::new(a.x, b.y, a.z), Vec3::new(a.x, b.y, b.z), Vec3::new(b.x, b.y, b.z), Vec3::new(b.x, b.y, a.z)], Vec3::Y, color, layer);
         if underside {
-            self.quad([Vec3::new(a.x, a.y, a.z), Vec3::new(b.x, a.y, a.z), Vec3::new(b.x, a.y, b.z), Vec3::new(a.x, a.y, b.z)], Vec3::NEG_Y, color);
+            self.quad([Vec3::new(a.x, a.y, a.z), Vec3::new(b.x, a.y, a.z), Vec3::new(b.x, a.y, b.z), Vec3::new(a.x, a.y, b.z)], Vec3::NEG_Y, color, layer);
         }
-        self.quad([Vec3::new(b.x, a.y, a.z), Vec3::new(b.x, b.y, a.z), Vec3::new(b.x, b.y, b.z), Vec3::new(b.x, a.y, b.z)], Vec3::X, color);
-        self.quad([Vec3::new(a.x, a.y, a.z), Vec3::new(a.x, a.y, b.z), Vec3::new(a.x, b.y, b.z), Vec3::new(a.x, b.y, a.z)], Vec3::NEG_X, color);
-        self.quad([Vec3::new(a.x, a.y, b.z), Vec3::new(b.x, a.y, b.z), Vec3::new(b.x, b.y, b.z), Vec3::new(a.x, b.y, b.z)], Vec3::Z, color);
-        self.quad([Vec3::new(a.x, a.y, a.z), Vec3::new(a.x, b.y, a.z), Vec3::new(b.x, b.y, a.z), Vec3::new(b.x, a.y, a.z)], Vec3::NEG_Z, color);
+        self.quad([Vec3::new(b.x, a.y, a.z), Vec3::new(b.x, b.y, a.z), Vec3::new(b.x, b.y, b.z), Vec3::new(b.x, a.y, b.z)], Vec3::X, color, layer);
+        self.quad([Vec3::new(a.x, a.y, a.z), Vec3::new(a.x, a.y, b.z), Vec3::new(a.x, b.y, b.z), Vec3::new(a.x, b.y, a.z)], Vec3::NEG_X, color, layer);
+        self.quad([Vec3::new(a.x, a.y, b.z), Vec3::new(b.x, a.y, b.z), Vec3::new(b.x, b.y, b.z), Vec3::new(a.x, b.y, b.z)], Vec3::Z, color, layer);
+        self.quad([Vec3::new(a.x, a.y, a.z), Vec3::new(a.x, b.y, a.z), Vec3::new(b.x, b.y, a.z), Vec3::new(b.x, a.y, a.z)], Vec3::NEG_Z, color, layer);
     }
 
     pub fn into_mesh(self, level: usize) -> Mesh {
@@ -335,7 +355,9 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
         let v = 0.9 + 0.2 * unit(g.seed, x, level as i32 + 77, z);
         [color[0] * v, color[1] * v, color[2] * v]
     };
-    let mut data = TileData::default();
+    // Textured faces take the texture's own colors, only brightened or dimmed a little.
+    let tint = |(color, layer): ([f32; 3], u32), x: i32, z: i32| vary(if layer > 0 { [1.0; 3] } else { color }, x, z);
+    let mut data = TileData { period: s.min(4) as u32, ..TileData::default() };
     for j in 0..CELLS {
         for i in 0..CELLS {
             let c = at(i, j);
@@ -347,21 +369,23 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
             // One steep side is just the edge of a ledge, which stays grass; two is a slope.
             let sides = around.iter().filter(|n| steep(n) >= 0.9).count();
             let slope = around.iter().map(steep).fold(0.0, f32::max);
+            let look = |color: [f32; 3], name: &str, side: bool| (color, palette.tex(name, side));
             let (top, wall) = match c.kind {
-                Kind::Water => (palette.water, palette.water),
+                Kind::Water => ((palette.water, 0), (palette.water, 0)),
                 Kind::Block(id) => palette.block(id),
-                Kind::Sand => (palette.sand, palette.dirt),
-                Kind::Grass => (palette.grass, palette.dirt),
-                Kind::Forest => (palette.leaves, palette.leaves),
-                Kind::Mountain if c.top > g.sea + 87 && slope < 2.0 => (palette.snow, palette.stone),
-                Kind::Mountain if sides >= 2 => (palette.stone, palette.stone),
-                Kind::Mountain => (palette.grass, palette.stone),
+                Kind::Sand => (look(palette.sand, "sand", false), look(palette.sand, "sand", true)),
+                Kind::Grass => (look(palette.grass, "grass", false), look(palette.dirt, "grass", true)),
+                Kind::Forest => (look(palette.leaves, "leaves", false), look(palette.leaves, "leaves", true)),
+                Kind::Mountain if c.top > g.sea + 87 && slope < 2.0 => (look(palette.snow, "snow", false), look(palette.stone, "stone", true)),
+                Kind::Mountain if sides >= 2 => (look(palette.stone, "stone", false), look(palette.stone, "stone", true)),
+                Kind::Mountain => (look(palette.grass, "grass", false), look(palette.stone, "stone", true)),
             };
             let (wx, wz) = (origin.x + i * s, origin.y + j * s);
             data.quad(
                 [Vec3::new(x0, y, z0), Vec3::new(x0, y, z1), Vec3::new(x1, y, z1), Vec3::new(x1, y, z0)],
                 Vec3::Y,
-                vary(top, wx, wz),
+                tint(top, wx, wz),
+                top.1,
             );
             // Walls down to each lower neighbor.
             for (n, (dx, dz)) in around.iter().zip([(1, 0), (-1, 0), (0, 1), (0, -1)]) {
@@ -375,7 +399,7 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                     (_, 1) => [Vec3::new(x0, y, z1), Vec3::new(x1, y, z1), Vec3::new(x1, low, z1), Vec3::new(x0, low, z1)],
                     _ => [Vec3::new(x0, y, z0), Vec3::new(x1, y, z0), Vec3::new(x1, low, z0), Vec3::new(x0, low, z0)],
                 };
-                data.quad(corners, Vec3::new(dx as f32, 0.0, dz as f32), vary(wall, wx, wz));
+                data.quad(corners, Vec3::new(dx as f32, 0.0, dz as f32), tint(wall, wx, wz), wall.1);
             }
         }
     }
@@ -386,6 +410,7 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
         _ => &[TOWER],
     };
     data.tree = true;
+    data.period = 2;
     let size = tile_size(level);
     let corner = Vec3::new(origin.x as f32, 0.0, origin.y as f32);
     for &class in classes {
@@ -395,8 +420,13 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 continue;
             }
             let (min, max) = (b.min - corner, b.max - corner);
-            let color = if b.leaves { vary(palette.leaves, b.min.x as i32, b.min.z as i32) } else { palette.wood };
-            data.cuboid(min, max, color, b.leaves);
+            let (color, layer) = if b.leaves {
+                (palette.leaves, palette.tex("leaves", false))
+            } else {
+                (palette.wood, palette.tex("wood", true))
+            };
+            let tinted = tint((color, layer), b.min.x as i32, b.min.z as i32);
+            data.cuboid(min, max, if b.leaves { tinted } else { tint((color, layer), 0, 0) }, layer, b.leaves);
         }
     }
     data

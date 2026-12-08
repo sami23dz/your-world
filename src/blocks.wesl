@@ -56,6 +56,21 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if covered || d < mesh.uv.x || d >= mesh.uv.y {
             discard;
         }
+        // Far land wears the real block textures: the layer and how many blocks one picture
+        // covers come with the face, and the picture is placed from the world position.
+        let code = u32(mesh.uv_b.y + 0.5);
+        if code > 0u {
+            let q = mesh.world_position.xyz;
+            let f = normalize(cross(dpdx(q), dpdy(q)));
+            let period = f32(code >> 9u);
+            var t = vec2<f32>(q.x, q.z) / period;
+            if abs(f.x) > 0.5 {
+                t = vec2<f32>(q.z, -q.y) / period;
+            } else if abs(f.z) > 0.5 {
+                t = vec2<f32>(q.x, -q.y) / period;
+            }
+            color = textureSampleGrad(layers, layers_sampler, fract(t), (code & 511u) - 1u, dpdx(t), dpdy(t));
+        }
     }
     let albedo = color.rgb;
     color = color * mesh.color;
