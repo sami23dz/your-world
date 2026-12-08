@@ -7,7 +7,7 @@ Beyond the loaded chunks the world continues as big blocks, out to 256 chunks (4
 
 ## Known limitations
 
-The current horizon is a simplified, generator-sampled representation, not a full distant copy of the editable world. Far trees use simplified box geometry. The independent review identified these areas for validation and future work:
+The current horizon is a simplified, generator-sampled representation, not a full distant copy of the editable world. Far trees use simplified box geometry. Areas still to validate or improve:
 
 - Check for visible transitions or bands between LOD rings while moving; the rings do not yet have a demonstrated seamless morphing solution.
 - Player-built structures and terrain edits may not appear in the distant representation because it is generated from the seed generator rather than a complete edited-world snapshot.

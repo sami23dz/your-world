@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::{
+    app::TaskPoolOptions,
     camera::primitives::Aabb,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
@@ -35,7 +36,19 @@ pub fn fog_range(view: i32) -> (f32, f32) {
     let end = (view * CHUNK - 8) as f32;
     (end * 0.55, end)
 }
-const MAX_TASKS: usize = 6;
+/// Half the cores build chunks (Bevy's default is a quarter). The game loads no files
+/// through Bevy, so one IO thread is enough.
+pub fn thread_pools() -> TaskPoolOptions {
+    let mut options = TaskPoolOptions::default();
+    options.io.max_threads = 1;
+    options.async_compute.percent = 0.5;
+    options
+}
+
+/// Chunk jobs in flight: enough that no thread runs dry between two frames.
+fn max_tasks(threads: usize) -> usize {
+    (threads * 3).max(6)
+}
 /// Water moves this often, works on this many cells each time, and its changes
 /// are redrawn a few chunks per frame so a big flood never stalls a phone.
 const WATER_TICK: f32 = 0.2;
@@ -122,12 +135,40 @@ impl Terrain {
         }
     }
 
+    /// Builds a chunk's mesh on a background thread.
+    fn start_mesh(&mut self, pos: IVec2, area: Area, blocks: &[crate::mods::BlockType]) {
+        let blocks = blocks.to_vec();
+        let task = AsyncComputeTaskPool::get().spawn(async move { chunk_mesh(&area, &blocks) });
+        self.meshing.insert(pos, task);
+    }
+
+    /// The next water-changed chunks to redraw. One that is already being built waits,
+    /// so its newer water is not lost; one that is not on screen needs no redraw.
+    fn take_flow(&mut self) -> Vec<IVec2> {
+        let mut now = Vec::new();
+        let (shown, meshing) = (&self.shown, &self.meshing);
+        self.dirty_flow.retain(|pos| {
+            if meshing.contains_key(pos) {
+                return true;
+            }
+            if !shown.contains_key(pos) {
+                return false;
+            }
+            let wait = now.len() >= FLOW_REMESH;
+            if !wait {
+                now.push(*pos);
+            }
+            wait
+        });
+        now
+    }
+
     fn area(&self, pos: IVec2) -> Option<Area> {
         let chunks: Vec<Arc<Chunk>> = (-1..=1)
             .flat_map(|z| (-1..=1).map(move |x| pos + IVec2::new(x, z)))
             .map_while(|p| self.world.chunk(p))
             .collect();
-        Some(Area { chunks: chunks.try_into().ok()? })
+        Some(Area { chunks: chunks.try_into().ok()?, origin: pos })
     }
 
     fn show(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, pos: IVec2, built: ChunkMeshes) {
@@ -169,7 +210,7 @@ pub fn stream_chunks(
         }
     }
     terrain.generating.retain(|&p, _| within(p, view + 2));
-    terrain.meshing.retain(|&p, _| within(p, view));
+    terrain.meshing.retain(|&p, _| within(p, view + 1));
     terrain.world.retain(|p| within(p, view + 2));
     terrain.water.retain(|p| within(p, view + 2));
 
@@ -205,10 +246,11 @@ pub fn stream_chunks(
     for pos in std::mem::take(&mut terrain.dirty) {
         terrain.remesh(&mut commands, &mut meshes, &blocks.0, pos);
     }
-    // Water changes can touch many chunks: redraw only a few per frame.
-    let later = terrain.dirty_flow.len().min(FLOW_REMESH);
-    for pos in terrain.dirty_flow.drain(..later).collect::<Vec<_>>() {
-        terrain.remesh(&mut commands, &mut meshes, &blocks.0, pos);
+    // Water changes can touch many chunks: a few per frame, off the main thread.
+    for pos in terrain.take_flow() {
+        if let Some(area) = terrain.area(pos) {
+            terrain.start_mesh(pos, area, &blocks.0);
+        }
     }
 
     // Start new work, nearest first.
@@ -217,7 +259,7 @@ pub fn stream_chunks(
         .collect();
     wanted.sort_by_key(|&p| (p - center).length_squared());
     for pos in wanted {
-        if terrain.generating.len() + terrain.meshing.len() >= MAX_TASKS {
+        if terrain.generating.len() + terrain.meshing.len() >= max_tasks(pool.thread_num()) {
             break;
         }
         if !terrain.world.loaded(pos) {
@@ -230,8 +272,7 @@ pub fn stream_chunks(
             && !terrain.meshing.contains_key(&pos)
             && let Some(area) = terrain.area(pos)
         {
-            let blocks = blocks.0.clone();
-            terrain.meshing.insert(pos, pool.spawn(async move { chunk_mesh(&area, &blocks) }));
+            terrain.start_mesh(pos, area, &blocks.0);
         }
     }
 }
@@ -356,6 +397,28 @@ mod tests {
             assert!(start < end && end < (view * CHUNK) as f32, "{view}: {start} {end}");
         }
         assert!(fog_range(8).1 > fog_range(3).1);
+    }
+
+    #[test]
+    fn water_redraws_wait_for_a_running_build() {
+        AsyncComputeTaskPool::get_or_init(Default::default);
+        let mut terrain = Terrain::new(Generator::new(1, &crate::mods::base_mod().unwrap()), 0, Default::default());
+        let at = |x| IVec2::new(x, 0);
+        for x in 0..6 {
+            terrain.shown.insert(at(x), [Entity::PLACEHOLDER; 4]);
+        }
+        let area = Area { chunks: std::array::from_fn(|_| Arc::new(Chunk::empty())), origin: IVec2::ZERO };
+        terrain.start_mesh(at(0), area, &[]);
+        // 9 is not on screen.
+        terrain.dirty_flow = [0, 9, 1, 2, 3, 4].map(at).to_vec();
+        assert_eq!(terrain.take_flow(), [1, 2, 3].map(at));
+        assert_eq!(terrain.dirty_flow, [0, 4].map(at));
+    }
+
+    #[test]
+    fn more_threads_get_more_chunk_jobs() {
+        assert_eq!(max_tasks(1), 6);
+        assert_eq!(max_tasks(4), 12);
     }
 
     #[test]

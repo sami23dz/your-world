@@ -5,6 +5,14 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 ## Unreleased
 
 - Screenshot variables `YW_PLAY`, `YW_TIME`, `YW_CAM` and a first set of horizon "before" screenshots for review (C1).
+- Performance: chunks are stored compressed, using much less memory (C3).
+- Performance: chunks build on more cores, water redraws off the main thread, meshes are no longer kept twice in memory, optimized release build (C3).
+- Trunk and leaf textures back to the original look (C2, asked by Sami).
+- Tree textures: warmer, lighter bark with ridges and grooves; leaves in clumps with fewer dark gaps (C2).
+- Repo cleanup 2: removed docs/visual-direction.md and the last review mentions (C2, asked by Sami).
+- Repo cleanup: removed the ChatGPT review role and the extra standards, testing, performance and decision documents; kept the worker rules, claims and design docs (C2).
+- Block textures repainted in a classic pixel look, and every block shows one of 8 variants (4 paintings, turned or mirrored) chosen from its position, so ground no longer repeats; +26% terrain vertices (C2).
+- Undid the stone/wood/leaf/sand/dirt-clod texture pass (PR #14) because it was not the look Sami wants; the new dirt colour and grass fringe stay (C2).
 - Documentation: established multi-worker task coordination, independent review workflow, visual direction, quality standards, Android performance measurement and testing guidance.
 
 - Textures: dirt is a lighter, warmer brown with softer grain; grass blocks show soil with a ragged green fringe on the sides and soil underneath (C2).

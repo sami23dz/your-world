@@ -6,7 +6,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 
 | File | What it does |
 | --- | --- |
-| `world.rs` | Loaded chunks, player edits, picking and collision. No rendering. |
+| `world.rs` | Loaded chunks (stored as 16-block sections with a palette; use `get`/`set`), player edits, picking and collision. No rendering. |
 | `generate.rs`, `noise.rs` | Seed to terrain, water, caves and trees. Deterministic. `far_trees` gives trees as boxes for the horizon. |
 | `stream.rs` | Generates and meshes chunks around the player on background threads; view distance, fog and quality (Auto). |
 | `render.rs`, `material.rs`, `blocks.wesl` | Chunk meshes, the block material and its shader (texture array, baked shading, haze, wind, horizon cut). |
@@ -28,6 +28,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 - **Update systems:** one `add_systems` tuple holds at most 20 systems. `src/lib.rs` is full: add new systems in their own `add_systems(Update, ...)` call.
 - **Two workers editing `lib.rs`, `material.rs` or `blocks.wesl`** conflict easily: say so in your claim file.
 - **Stacked PRs:** a PR based on another feature branch, merged after that branch's PR was merged, never reaches `main`. Always base PRs on `main`.
+- **Chunk and horizon meshes are `RENDER_WORLD` only:** their data is gone from `Assets<Mesh>` after the first frame. Rebuild from blocks; never read a shown mesh back.
 - **Bevy 0.20:** `bevy::ui_widgets::{Button, Activate, ActivateOnPress}` (the old `Button` is a deprecated alias); global `Activate` observers via `app.add_observer`; `MessageReader` and `MessageWriter`; shader imports from `bevy_pbr::render::mesh_view_bindings`.
 - **Worlds:** `player::load_world` builds everything that belongs to a world (mods, atlas, terrain, horizon, clock, save slot). It runs at startup and whenever `PendingWorld` is set. A new world-owned resource must be (re)inserted there, and anything it spawned must be removed there (see `Terrain::despawn_all`).
 - **Text boxes:** a `TextInput` only takes focus on tap if it also has `TabIndex(0)`.
@@ -35,19 +36,6 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 - **Saves:** blocks are saved by name, never by id. Settings go to `settings.txt` (validated and clamped).
 - **Hooks:** a "you have unpushed commits" warning can be stale. Check with `git ls-remote --heads origin <branch>`.
 
-## Independent review documents
-
-- [Review process](review-process.md): how ChatGPT's read-only review role works, what it can and cannot change, and how C agents should handle its findings.
-- [Review findings](reviews/): dated advisory audits. These are not source-of-truth design decisions and do not automatically authorize implementation.
-
 ## Parallel worker coordination
 
 Sami may assign several Claude workers to separate tasks at the same time. Check [tasks/README.md](../tasks/README.md) and all active claims before editing. Treat shared integration points as conflict-sensitive: especially src/lib.rs, material.rs, shader bindings, world loading, save formats and shared resources. Do not assume separate task names imply separate files. Sami resolves ownership; each worker keeps its branch based on main and opens a PR into main.
-
-## Project quality references
-
-- [Visual direction](visual-direction.md) defines the intended visual language.
-- [Quality standards](quality-standards.md) defines feature acceptance evidence.
-- [Performance budget](performance-budget.md) defines what to measure; numeric targets are pending approval.
-- [Testing strategy](testing-strategy.md) defines verification layers and regression focus.
-- [Decision records](decisions/) contain only decisions Sami has explicitly accepted.

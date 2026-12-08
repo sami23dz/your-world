@@ -12,31 +12,106 @@ pub const HALF_WIDTH: f32 = 0.3;
 pub const STAND_HEIGHT: f32 = 1.8;
 pub const CROUCH_HEIGHT: f32 = 1.4;
 
-/// A 16 x 256 x 16 column of blocks.
-#[derive(Clone, PartialEq)]
+const SECTION: usize = (CHUNK * CHUNK * CHUNK) as usize;
+
+/// 16 x 16 x 16 blocks, stored as small indices into a list of the ids used here.
+/// A section with one id (open air, solid rock) stores no indices at all.
+#[derive(Clone)]
+struct Section {
+    palette: Vec<u8>,
+    /// Bits per index: 0, 1, 2, 4 or 8, so no index straddles two words.
+    bits: usize,
+    words: Box<[u64]>,
+}
+
+impl Section {
+    fn air() -> Self {
+        Section { palette: vec![0], bits: 0, words: Box::default() }
+    }
+
+    fn index(&self, i: usize) -> usize {
+        if self.bits == 0 {
+            return 0;
+        }
+        let at = i * self.bits;
+        (self.words[at / 64] >> (at % 64)) as usize & ((1 << self.bits) - 1)
+    }
+
+    fn get(&self, i: usize) -> u8 {
+        self.palette[self.index(i)]
+    }
+
+    fn set(&mut self, i: usize, id: u8) {
+        let n = match self.palette.iter().position(|&p| p == id) {
+            Some(n) => n,
+            None => {
+                if self.palette.len() == 1 << self.bits {
+                    self.widen();
+                }
+                self.palette.push(id);
+                self.palette.len() - 1
+            }
+        };
+        if self.bits > 0 {
+            let at = i * self.bits;
+            let mask = (1u64 << self.bits) - 1;
+            let word = &mut self.words[at / 64];
+            *word = *word & !(mask << (at % 64)) | (n as u64) << (at % 64);
+        }
+    }
+
+    /// Doubles the bits per index, making room for more ids.
+    fn widen(&mut self) {
+        let bits = (self.bits * 2).max(1);
+        let mut words = vec![0u64; SECTION * bits / 64];
+        for i in 0..SECTION {
+            let at = i * bits;
+            words[at / 64] |= (self.index(i) as u64) << (at % 64);
+        }
+        self.bits = bits;
+        self.words = words.into_boxed_slice();
+    }
+}
+
+/// A 16 x 256 x 16 column of blocks, in 16 sections from the bottom up.
+#[derive(Clone)]
 pub struct Chunk {
-    blocks: Vec<u8>,
+    sections: Vec<Section>,
     /// One above the highest block ever set.
     pub top: i32,
 }
 
+/// Same blocks, however they happen to be packed.
+impl PartialEq for Chunk {
+    fn eq(&self, other: &Self) -> bool {
+        self.top == other.top
+            && self.sections.iter().zip(&other.sections).all(|(a, b)| (0..SECTION).all(|i| a.get(i) == b.get(i)))
+    }
+}
+
 impl Chunk {
     pub fn empty() -> Self {
-        Chunk { blocks: vec![0; (CHUNK * HEIGHT * CHUNK) as usize], top: 0 }
+        Chunk { sections: vec![Section::air(); (HEIGHT / CHUNK) as usize], top: 0 }
     }
 
-    fn index(x: i32, y: i32, z: i32) -> usize {
-        ((y * CHUNK + z) * CHUNK + x) as usize
+    /// Which section, and where in it.
+    fn index(x: i32, y: i32, z: i32) -> (usize, usize) {
+        ((y / CHUNK) as usize, (((y % CHUNK) * CHUNK + z) * CHUNK + x) as usize)
     }
 
     /// Local x and z, 0..16.
     pub fn get(&self, x: i32, y: i32, z: i32) -> u8 {
-        if (0..HEIGHT).contains(&y) { self.blocks[Self::index(x, y, z)] } else { 0 }
+        if !(0..HEIGHT).contains(&y) {
+            return 0;
+        }
+        let (section, i) = Self::index(x, y, z);
+        self.sections[section].get(i)
     }
 
     pub fn set(&mut self, x: i32, y: i32, z: i32, id: u8) {
         if (0..HEIGHT).contains(&y) {
-            self.blocks[Self::index(x, y, z)] = id;
+            let (section, i) = Self::index(x, y, z);
+            self.sections[section].set(i, id);
             if id != 0 {
                 self.top = self.top.max(y + 1);
             }
@@ -275,6 +350,41 @@ mod tests {
             }
         }
         world
+    }
+
+    #[test]
+    fn packed_chunks_keep_every_block() {
+        let mut chunk = Chunk::empty();
+        let mut flat = vec![0u8; (CHUNK * HEIGHT * CHUNK) as usize];
+        let mut random = 1u32;
+        // A growing range of ids walks every index size, including all 256 ids.
+        for range in [1, 2, 4, 16, 256] {
+            for _ in 0..20_000 {
+                let mut next = |n: u32| {
+                    random = random.wrapping_mul(1664525).wrapping_add(1013904223);
+                    ((random >> 8) % n) as i32
+                };
+                let (x, y, z, id) = (next(16), next(48), next(16), next(range) as u8);
+                chunk.set(x, y, z, id);
+                flat[((y * CHUNK + z) * CHUNK + x) as usize] = id;
+            }
+            for (i, &id) in flat.iter().enumerate() {
+                let i = i as i32;
+                assert_eq!(chunk.get(i % 16, i / 256, i / 16 % 16), id, "range {range}, block {i}");
+            }
+        }
+        assert!(chunk.sections[3..].iter().all(|s| s.words.is_empty()), "open air costs nothing");
+    }
+
+    #[test]
+    fn equal_blocks_are_equal_whatever_was_there_before() {
+        let (mut a, mut b) = (Chunk::empty(), Chunk::empty());
+        b.set(1, 1, 1, 7);
+        b.set(1, 1, 1, 3);
+        a.set(1, 1, 1, 3);
+        assert!(a == b);
+        a.set(2, 1, 1, 3);
+        assert!(a != b);
     }
 
     #[test]
