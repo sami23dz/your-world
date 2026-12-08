@@ -10,6 +10,7 @@ use crate::noise::{fbm, hash, noise2, noise3, unit};
 use crate::world::{CHUNK, Chunk, HEIGHT};
 
 mod land;
+mod rivers;
 
 /// Which land a world is made of. Worlds keep the recipe they were created with.
 pub const CLASSIC: u32 = 1;
@@ -67,6 +68,7 @@ pub struct Generator {
     forest: f32,
     trees: f32,
     caves: f32,
+    rivers: Arc<rivers::Rivers>,
     /// Mods that get to reshape each chunk after the built-in terrain.
     mods: Arc<Registry>,
 }
@@ -133,6 +135,7 @@ impl Generator {
             forest: mods.setting("forest_amount", 0.5).clamp(0.0, 1.0),
             trees: mods.setting("tree_density", 1.0).clamp(0.0, 2.0),
             caves: mods.setting("cave_size", 1.0).clamp(0.0, 2.5),
+            rivers: Default::default(),
             mods: Arc::new(mods.clone()),
         }
     }
@@ -234,6 +237,10 @@ impl Generator {
         if column.height <= self.sea + 2 && y > column.height - 7 {
             return false;
         }
+        // River beds and banks are sealed too.
+        if self.recipe != CLASSIC && column.water >= self.sea && y > column.water - 8 {
+            return false;
+        }
         // Only a few places break through to the surface.
         if y > column.height - 6 && noise2(self.salt(20), x as f32 / 45.0, z as f32 / 45.0) < 0.35 {
             return false;
@@ -328,7 +335,7 @@ impl Generator {
                 };
                 let cap = self.snow_cap(x, z).unwrap_or(HEIGHT);
                 let desert = column.biome == Biome::Desert;
-                let beach = h <= self.sea + 1;
+                let beach = h <= self.sea + 1 || (!classic && column.water >= self.sea && h <= column.water + 1);
                 for y in 0..=h.max(column.water) {
                     let id = if y > h {
                         self.water
@@ -386,6 +393,7 @@ impl Generator {
         let dry = column.height > self.sea + 1 && column.height < self.sea + treeline;
         let base = IVec3::new(x, column.height, z);
         // No trees hovering over a cave mouth.
+        let dry = dry && column.water <= column.height;
         (dry && unit(salt, gx, 0, gz) < chance * self.trees && !self.cave(x, column.height, z, column))
             .then(|| (base, !classic && size != Size::Tower && self.is_pine(column.biome, x, z)))
     }
@@ -799,6 +807,39 @@ mod tests {
             .find(|p| g.column(p.x * CHUNK + 8, p.y * CHUNK + 8).height > g.sea + 190)
             .unwrap();
         assert!(has(peak, g.snow));
+    }
+
+    #[test]
+    fn rivers_run_downhill_to_the_sea() {
+        let g = generator(7).with_recipe(LATEST);
+        let (mut rivers, mut falls, mut to_sea, mut high) = (0, 0, 0, 0);
+        for x in -8..8 {
+            for z in -8..8 {
+                let levels = g.river_levels(IVec2::new(x, z));
+                if levels.len() < 2 {
+                    continue;
+                }
+                rivers += 1;
+                assert!(levels.windows(2).all(|w| w[1] <= w[0]), "{levels:?}");
+                falls += levels.windows(2).any(|w| w[0] - w[1] >= 5) as i32;
+                to_sea += (levels[levels.len() - 1] == g.sea - 1) as i32;
+                high += (levels[0] > g.sea + 60) as i32;
+            }
+        }
+        eprintln!("rivers {rivers} falls {falls} to sea {to_sea} from high {high}");
+        assert!(rivers > 10 && falls > 0 && to_sea * 2 > rivers && high > 0);
+        // Water is found above sea level, and chunk order does not change the land.
+        let other = generator(7).with_recipe(LATEST);
+        let wet = (0..400)
+            .flat_map(|i| (0..400).map(move |j| (i * 7 - 1400, j * 7 - 1400)))
+            .find(|&(x, z)| {
+                let c = g.column(x, z);
+                c.water > g.sea + 10 && c.water > c.height
+            })
+            .expect("a river in the high land");
+        let pos = IVec2::new(wet.0.div_euclid(CHUNK), wet.1.div_euclid(CHUNK));
+        let _ = other.chunk(pos + IVec2::new(40, -40));
+        assert!(g.chunk(pos) == other.chunk(pos));
     }
 
     /// `cargo test tower_save -- --ignored` writes `/tmp/claude-0/ywt/world.yw`: seed 42 with a
