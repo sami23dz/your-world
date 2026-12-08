@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Rivers run downhill from the mountains to the sea, with waterfalls and pools; worlds on the new land change to match (C3, asked by Sami).
 - Distant mountains show their shape, and the see-through slits in them are gone (C3, asked by Sami).
 - Grassy hillsides are green: turf runs down one-block steps (C3, asked by Sami).
 - New worlds use new land: taller world (384), snowy peaks, river valleys, pine forests, desert, gradual biome blends, new small trees. Old worlds keep their land (C3, asked by Sami).

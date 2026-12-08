@@ -97,6 +97,21 @@ impl Generator {
                 }
             }
         }
+        self.soften(nodes)
+    }
+
+    /// Takes the grid out of a path: each point wanders a little (the same for every river
+    /// through it) and then leans towards its neighbors.
+    fn soften(&self, mut nodes: Vec<Node>) -> Vec<Node> {
+        let salt = self.salt(133);
+        for node in &mut nodes {
+            let (x, z) = (node.at.x as i32, node.at.y as i32);
+            node.at += (Vec2::new(unit(salt, x, 0, z), unit(salt, x, 1, z)) - 0.5) * STEP as f32 * 0.7;
+        }
+        let before: Vec<Vec2> = nodes.iter().map(|n| n.at).collect();
+        for i in 1..before.len().saturating_sub(1) {
+            nodes[i].at = (before[i - 1] + before[i] * 2.0 + before[i + 1]) / 4.0;
+        }
         nodes
     }
 
@@ -147,13 +162,15 @@ impl Generator {
         let (fx, fz) = (x as f32, z as f32);
         // Bend the straight pieces into meanders.
         let p = Vec2::new(
-            fx + fbm(self.salt(131), fx / 55.0, fz / 55.0, 2) * 16.0,
-            fz + fbm(self.salt(132), fx / 55.0, fz / 55.0, 2) * 16.0,
+            fx + fbm(self.salt(131), fx / 64.0, fz / 64.0, 2) * 28.0,
+            fz + fbm(self.salt(132), fx / 64.0, fz / 64.0, 2) * 28.0,
         );
         let sea = (self.sea - 1) as f32;
         let region = IVec2::new((p.x.floor() as i32).div_euclid(REGION), (p.y.floor() as i32).div_euclid(REGION));
         let (mut ground, mut bank) = (h, f32::MIN);
-        let (mut wet, mut beside): (Option<f32>, Option<f32>) = (None, None);
+        // The surface and bed of the lowest river over this column.
+        let mut wet: Option<(f32, f32)> = None;
+        let mut beside: Option<f32> = None;
         let mut away = f32::MAX;
         for piece in self.pieces(region).iter() {
             let (a, b) = (piece.from, piece.to);
@@ -173,8 +190,9 @@ impl Generator {
                 // Just past a fall the water still stands as high as the lip: the curtain.
                 let curtain = falls && t >= 0.5 && (t - 0.5) * along.length() < 2.5;
                 let (surface, bed) = if curtain { (a.level, b.level - 3.0) } else { (level, level - depth) };
-                ground = ground.min(bed);
-                wet = Some(wet.map_or(surface, |w: f32| w.min(surface)));
+                if wet.is_none_or(|(s, b)| surface < s || (surface == s && bed < b)) {
+                    wet = Some((surface, bed));
+                }
             } else {
                 // Valley walls: the higher the land above the water, the wider the slope.
                 let slope = (8.0 + (h - level).max(0.0) * 1.1).min(REACH - 32.0);
@@ -188,7 +206,9 @@ impl Generator {
             }
         }
         match wet {
-            Some(level) => Water { height: ground, level: Some(level as i32), wet: true, away },
+            // Another river's valley must not dig out from under this one, or its water would
+            // stand as a wall in the air.
+            Some((level, bed)) => Water { height: h.min(bed), level: Some(level as i32), wet: true, away },
             None => Water { height: ground.max(bank), level: beside.map(|l| l as i32), wet: false, away },
         }
     }
