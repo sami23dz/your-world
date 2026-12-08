@@ -422,6 +422,8 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                         side(cap, low, wall);
                     }
                     Some(cap) if y > cap => side(y, low, snow),
+                    // Gentle grass steps wear turf, like the real blocks.
+                    _ if c.kind == Kind::Grass && y - low <= s as f32 * 1.5 => side(y, low, top),
                     _ => side(y, low, wall),
                 }
             }
