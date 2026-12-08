@@ -5,6 +5,8 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 ## Unreleased
 
 - Rivers run downhill from the mountains to the sea, with waterfalls and pools; worlds on the new land change to match (C3, asked by Sami).
+- Horizon: far land starts with real-size 1-block cells and fades into thick fog (Voxy-like); settings now 18/36/72/144/288 chunks, default 36; flat far ground is merged into long quads; new horizon tiles wait until every real chunk in view is loaded and drawn (C1, asked by Sami).
+- Grass, dirt and stone textures calmer: lower contrast and fewer specks (C2).
 - Distant mountains show their shape, and the see-through slits in them are gone (C3, asked by Sami).
 - Grassy hillsides are green: turf runs down one-block steps (C3, asked by Sami).
 - New worlds use new land: taller world (384), snowy peaks, river valleys, pine forests, desert, gradual biome blends, new small trees. Old worlds keep their land (C3, asked by Sami).
