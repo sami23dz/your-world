@@ -24,6 +24,7 @@ pub struct BlockType {
     pub custom: Option<Arc<[Option<Vec<u8>>; 3]>>,
 }
 
+pub const GRASS: u32 = 1;
 pub const LEAVES: u32 = 5;
 pub const WATER: u32 = 6;
 

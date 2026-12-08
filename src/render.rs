@@ -13,7 +13,7 @@ use bevy::{
     },
 };
 
-use crate::mods::{BlockType, LEAVES, WATER};
+use crate::mods::{BlockType, GRASS, LEAVES, WATER};
 use crate::world::{CHUNK, Chunk};
 
 const TILE: u32 = 16;
@@ -487,6 +487,9 @@ impl Mesher<'_> {
         });
 
         let world = IVec3::new(self.area.origin.x * CHUNK + cell.x, cell.y, self.area.origin.y * CHUNK + cell.z);
+        // On a one-block step the turf runs down the side, so hillsides stay green.
+        let turf = pattern == Some(GRASS) && n.y == 0 && self.cells.get(front - IVec3::Y) == id;
+        let column = if turf { 0 } else { column };
         let layer = self.layout.layer(id as usize - 1, column as usize, variant_of(world, column), buried);
         let part = if water {
             WATERY
@@ -599,6 +602,28 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turf_runs_down_one_block_steps_only() {
+        let blocks = crate::mods::base_mod().unwrap().blocks;
+        // Which of the three paintings (top, side, bottom) the grass block's east face uses.
+        let east_face = |step: bool| {
+            let mut chunk = Chunk::empty();
+            chunk.set(4, 5, 4, 1);
+            if step {
+                chunk.set(5, 4, 4, 1);
+            }
+            let empty = Arc::new(Chunk::empty());
+            let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
+            chunks[4] = Arc::new(chunk);
+            let area = Area { chunks, origin: IVec2::ZERO };
+            let mesher = Mesher { area: &area, cells: Cells::new(&area), blocks: &blocks, layout: Layout::new(&blocks), sky: [[0; 16]; 16] };
+            let east = FACES.iter().position(|f| f.0 == [1, 0, 0]).unwrap();
+            mesher.face(IVec3::new(4, 5, 4), east).unwrap().layer % 3
+        };
+        assert_eq!(east_face(false), 1);
+        assert_eq!(east_face(true), 0);
+    }
 
     #[test]
     fn corners_darken_next_to_blocks() {

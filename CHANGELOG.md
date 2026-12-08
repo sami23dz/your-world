@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Grassy hillsides are green: turf runs down one-block steps (C3, asked by Sami).
 - New worlds use new land: taller world (384), snowy peaks, river valleys, pine forests, desert, gradual biome blends, new small trees. Old worlds keep their land (C3, asked by Sami).
 - Horizon wears the real block textures (grass, stone, sand, snow, leaves, trunks, built blocks), so far land looks like the near blocks, only bigger (C1, asked by Sami).
 - Horizon shows what you built or dug in chunks that are not loaded (towers, houses, pits, chopped trees), and far trees no longer stand on changed ground (C1).
