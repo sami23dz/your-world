@@ -1,6 +1,6 @@
 # Horizon "before" screenshots
 
-Taken by C1 on 2026-12-07 from `main` at the commit that merged the Worlds screen (31de19f) plus the capture variables of this branch. Purpose: a fixed baseline for ChatGPT's review and for comparing "after" shots later.
+Taken by C1 on 2026-12-07 from `main` at the commit that merged the Worlds screen (31de19f) plus the capture variables of this branch. Purpose: a fixed baseline for review and for comparing "after" shots later.
 
 **Setup (same for every shot):** seed 42, morning (`YW_TIME=0.3`, clock frozen), view distance 8, shadows medium, horizon 64 chunks (setting 3), software Vulkan (llvmpipe) at 1280x720 under Xvfb, 2 CPU cores, about 150 s per shot so chunks and horizon tiles had time to load. FPS in the corner is about 1-2 and means nothing: **this is not a phone and says nothing about speed.**
 
