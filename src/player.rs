@@ -56,7 +56,7 @@ pub fn setup(mut commands: Commands) {
     let base = save::folder();
     let wanted: Option<u64> = std::env::var("YW_SEED").ok().and_then(|s| s.parse().ok());
     match worlds::start_world(&base, wanted) {
-        Ok(id) => commands.insert_resource(PendingWorld(Some((id, false)))),
+        Ok(id) => commands.insert_resource(PendingWorld(Some((id, std::env::var("YW_PLAY").is_ok_and(|v| v == "1"))))),
         Err(error) => {
             error!("Could not open or make a world: {error}");
             commands.spawn(Text::new(format!("Could not open or make a world: {error}")));
@@ -83,6 +83,21 @@ pub fn setup(mut commands: Commands) {
         TextShadow::default(),
         Node { position_type: PositionType::Absolute, top: px(10), left: px(40), ..default() },
     ));
+}
+
+/// `YW_CAM=x,z,yaw,pitch[,lift]` (degrees; lift = blocks above the ground, default 2) puts the player
+/// there, flying, for repeatable screenshots. Together with `YW_TIME`, `YW_SEED` and `YW_PLAY=1`.
+fn capture_view(generator: &Generator) -> Option<save::PlayerState> {
+    let text = std::env::var("YW_CAM").ok()?;
+    let n: Vec<f32> = text.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+    let [x, z, yaw, pitch] = n.get(..4)? else { return None };
+    let ground = generator.column(x.floor() as i32, z.floor() as i32).height;
+    Some(save::PlayerState {
+        feet: Vec3::new(*x, ground as f32 + 1.0 + n.get(4).copied().unwrap_or(2.0), *z),
+        yaw: yaw.to_radians(),
+        pitch: pitch.to_radians(),
+        flying: true,
+    })
 }
 
 /// Loads the world in `PendingWorld`: its mods, its save, its terrain. The old world's chunks
@@ -139,9 +154,14 @@ pub fn load_world(
     // The menu shows a bright morning; Play goes back to the time the world was left at.
     let saved_time = saved.as_ref().map_or(crate::clock::START_TIME, |s| s.time);
     let day_length = registry.setting("day_length", 600.0);
-    let clock = Clock::new(if play { saved_time } else { MENU_TIME }, day_length);
+    let mut clock = Clock::new(if play { saved_time } else { MENU_TIME }, day_length);
     let generator = Generator::new(seed, &registry);
     let spawn = generator.spawn();
+    // For repeatable screenshots: freeze the clock at YW_TIME (0 to 1, 0.3 is morning).
+    if let Some(time) = std::env::var("YW_TIME").ok().and_then(|v| v.parse().ok()) {
+        clock = Clock::new(time, 1.0e9);
+    }
+    let capture = capture_view(&generator);
     commands.insert_resource(Rules(Arc::new(registry.clone())));
 
     let atlas = images.add(render::atlas(&registry.blocks));
@@ -175,11 +195,13 @@ pub fn load_world(
     let palette = Palette::new(|name| {
         let id = registry.id(name) as usize;
         id.checked_sub(1).map_or((0x808080, 0x808080), |i| (registry.blocks[i].top, registry.blocks[i].side))
-    });
-    commands.insert_resource(Horizon::new(far, palette));
+    })
+    .with_blocks(registry.blocks.iter().map(|b| (b.top, b.side)));
+    let far_edits = crate::horizon::FarEdits::new(registry.id("leaves"), registry.id("water"));
+    commands.insert_resource(Horizon::new(far, palette, far_edits));
     commands.insert_resource(Blocks(registry.blocks));
 
-    let start = saved.as_ref().and_then(|s| s.player).unwrap_or(save::PlayerState {
+    let start = capture.or(saved.as_ref().and_then(|s| s.player)).unwrap_or(save::PlayerState {
         feet: spawn.as_vec3() + Vec3::new(0.5, 0.0, 0.5),
         yaw: 0.0,
         pitch: -0.1,

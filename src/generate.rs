@@ -246,6 +246,11 @@ impl Generator {
         })
     }
 
+    /// Block id of leaves, which the horizon looks past when it reads the ground.
+    pub fn leaves_id(&self) -> u8 {
+        self.leaves
+    }
+
     pub fn chunk(&self, pos: IVec2) -> Chunk {
         let mut chunk = Chunk::empty();
         let origin = pos * CHUNK;
@@ -630,6 +635,45 @@ mod tests {
             }
         }
         assert!(hollow > 100, "{hollow}");
+    }
+
+    /// `cargo test tower_save -- --ignored` writes `/tmp/claude-0/ywt/world.yw`: seed 42 with a
+    /// stone tower, a wood house and a pit far from the player, to look at edits on the horizon.
+    #[test]
+    #[ignore]
+    fn tower_save() {
+        let reg = crate::mods::base_mod().unwrap();
+        let (stone, wood, planks) = (reg.id("stone"), reg.id("wood"), reg.id("snow"));
+        let mut edits: crate::save::Edits = Default::default();
+        let mut put = |x: i32, y: i32, z: i32, id: u8| {
+            let pos = IVec2::new(x.div_euclid(CHUNK), z.div_euclid(CHUNK));
+            edits.entry(pos).or_default().insert((x.rem_euclid(CHUNK), y, z.rem_euclid(CHUNK)), id);
+        };
+        let g = generator(42);
+        for (cx, cz) in [(-649, 475), (-600, 575)] {
+            let base = g.column(cx, cz).height;
+            for dx in 0..6 {
+                for dz in 0..6 {
+                    for y in base - 2..base + 90 {
+                        put(cx + dx, y, cz + dz, if cx == -649 { stone } else { planks });
+                    }
+                }
+            }
+        }
+        let base = g.column(-700, 600).height;
+        for dx in 0..24 {
+            for dz in 0..24 {
+                for y in base..base + 12 {
+                    let wall = dx == 0 || dz == 0 || dx == 23 || dz == 23;
+                    put(-700 + dx, y, 600 + dz, if wall { wood } else { 0 });
+                }
+                put(-700 + dx, base + 12, 600 + dz, wood);
+            }
+        }
+        let names: Vec<String> = reg.blocks.iter().map(|b| b.name.clone()).collect();
+        let data = crate::save::SaveData { seed: 42, time: 0.3, player: None, edits };
+        std::fs::create_dir_all("/tmp/claude-0/ywt").unwrap();
+        std::fs::write("/tmp/claude-0/ywt/world.yw", crate::save::encode(&data, &names)).unwrap();
     }
 
     /// `cargo test cave_save -- --ignored --nocapture` writes `/tmp/claude-0/ywc/world-42.yw` with the
