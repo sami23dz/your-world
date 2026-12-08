@@ -13,3 +13,5 @@ Tools: `YW_ATLAS=out.ppm cargo test dump_variants -- --ignored` writes all varia
 Wood and leaves use the original painting (broken upright bark, many small leaves with small gaps); Sami asked for it back after a rework.
 
 **Turf on steps.** A grass side face whose lower neighbor in that direction is also grass (a one-block step) uses the top texture, so hillsides read green. Cliffs and dug holes still show dirt. The horizon does the same on gentle grass steps.
+
+Grass, dirt and stone use a narrow range of tones (about 0.9 to 1.1 of the base colour) with rare specks, so large areas look calm. Raise the tone range and speck rates in `pixel` for a rougher look.
