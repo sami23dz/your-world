@@ -69,19 +69,19 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
     let base = hex([block.top, block.side, block.bottom][face]);
     // Pixel art: every pixel is one of a few close tones, a little in clumps.
     let soil = |color: u32| {
-        let shade = tone([0.74, 0.86, 0.96, 1.06, 1.18], x, y, seed + 71, (1, 1), 0.2);
-        let pebble = noise(x, y, seed + 72) > 0.95;
-        (hex(color), if pebble { 1.38 } else { shade })
+        let shade = tone([0.87, 0.93, 0.99, 1.05, 1.11], x, y, seed + 71, (2, 1), 0.3);
+        let pebble = noise(x, y, seed + 72) > 0.985;
+        (hex(color), if pebble { 1.2 } else { shade })
     };
     let mut alpha = 255;
     let (color, shade) = match block.pattern {
         // Grass: a lively lawn. Sides are soil under a ragged green fringe, the bottom is soil.
         1 => {
-            let lawn = tone([0.76, 0.88, 1.0, 1.1, 1.22], x, y, seed + 3, (2, 1), 0.25);
-            let dark = noise(x, y, seed + 23) > 0.93;
+            let lawn = tone([0.89, 0.95, 1.0, 1.06, 1.12], x, y, seed + 3, (2, 1), 0.3);
+            let dark = noise(x, y, seed + 23) > 0.97;
             let fringe = 2 + (noise(x, 0, seed + 41) * 3.9) as u32;
             if face == 0 {
-                (base, if dark { lawn * 0.72 } else { lawn })
+                (base, if dark { lawn * 0.86 } else { lawn })
             } else if face == 1 && y < fringe {
                 (base, lawn * if y + 1 == fringe { 0.8 } else { 1.0 })
             } else {
@@ -90,19 +90,19 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
         }
         // Dirt: brown grain with pale pebbles and dark specks.
         2 => {
-            if noise(x, y, seed + 11) > 0.93 {
-                ([196.0, 160.0, 124.0], 0.9 + noise(x, y, seed + 12) * 0.2)
+            if noise(x, y, seed + 11) > 0.975 {
+                ([176.0, 146.0, 116.0], 0.95 + noise(x, y, seed + 12) * 0.1)
             } else {
-                let dark = noise(x, y, seed + 13) > 0.94;
+                let dark = noise(x, y, seed + 13) > 0.975;
                 let (c, shade) = soil(block.side);
-                (c, if dark { shade * 0.7 } else { shade })
+                (c, if dark { shade * 0.85 } else { shade })
             }
         }
         // Stone: grey speckle in short flat runs, with a few dark cracks.
         3 => {
-            let shade = tone([0.78, 0.9, 1.0, 1.08, 1.16], x, y, seed + 17, (2, 1), 0.3);
-            let crack = noise(x / 2, y, seed + 18) > 0.93;
-            (base, if crack { 0.68 } else { shade })
+            let shade = tone([0.9, 0.95, 1.0, 1.05, 1.09], x, y, seed + 17, (2, 2), 0.4);
+            let crack = noise(x / 2, y, seed + 18) > 0.975;
+            (base, if crack { 0.84 } else { shade })
         }
         // Wood: broken upright bark; rings on the cut ends.
         4 => {

@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Grass, dirt and stone textures calmer: lower contrast and fewer specks (C2).
 - Distant mountains show their shape, and the see-through slits in them are gone (C3, asked by Sami).
 - Grassy hillsides are green: turf runs down one-block steps (C3, asked by Sami).
 - New worlds use new land: taller world (384), snowy peaks, river valleys, pine forests, desert, gradual biome blends, new small trees. Old worlds keep their land (C3, asked by Sami).
