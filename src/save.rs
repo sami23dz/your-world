@@ -12,7 +12,9 @@ use crate::player::Player;
 use crate::stream::Terrain;
 use crate::world::{CHUNK, HEIGHT};
 
-const MAGIC: &[u8; 8] = b"YWSAVE1\n";
+const MAGIC: &[u8; 8] = b"YWSAVE2\n";
+/// The first format kept the height of an edit in one byte.
+const MAGIC_V1: &[u8; 8] = b"YWSAVE1\n";
 /// Save again this often while blocks are changing, and this often even when they are not
 /// (the player keeps moving and the sun keeps going round).
 const EDIT_DELAY: f32 = 5.0;
@@ -69,7 +71,8 @@ pub fn encode(data: &SaveData, names: &[String]) -> Vec<u8> {
         out.extend(pos.y.to_le_bytes());
         out.extend((edits.len() as u32).to_le_bytes());
         for (&(x, y, z), &id) in edits {
-            out.extend([x as u8, y as u8, z as u8, id]);
+            let [low, high] = (y as u16).to_le_bytes();
+            out.extend([x as u8, low, high, z as u8, id]);
         }
     }
     out
@@ -101,7 +104,9 @@ impl Reader<'_> {
 /// mod has it any more: those edits are dropped and the generated world shows through.
 pub fn decode(bytes: &[u8], id_of: impl Fn(&str) -> Option<u8>) -> Option<SaveData> {
     let mut r = Reader(bytes);
-    if r.take(8)? != MAGIC {
+    let magic = r.take(8)?;
+    let tall = magic == MAGIC;
+    if !tall && magic != MAGIC_V1 {
         return None;
     }
     let seed = u64::from_le_bytes(r.take(8)?.try_into().ok()?);
@@ -128,8 +133,9 @@ pub fn decode(bytes: &[u8], id_of: impl Fn(&str) -> Option<u8>) -> Option<SaveDa
         let n = r.u32()?;
         let chunk = edits.entry(pos).or_default();
         for _ in 0..n {
-            let [x, y, z, id] = [r.u8()?, r.u8()?, r.u8()?, r.u8()?];
-            let (x, y, z) = (x as i32, y as i32, z as i32);
+            let x = r.u8()? as i32;
+            let y = if tall { u16::from_le_bytes([r.u8()?, r.u8()?]) as i32 } else { r.u8()? as i32 };
+            let (z, id) = (r.u8()? as i32, r.u8()?);
             if x >= CHUNK || z >= CHUNK || y >= HEIGHT {
                 return None;
             }
@@ -278,5 +284,21 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"second");
         assert!(!path.with_extension("tmp").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn first_format_saves_still_load() {
+        let mut bytes = MAGIC_V1.to_vec();
+        bytes.extend(7u64.to_le_bytes());
+        bytes.extend(0.5f32.to_le_bytes());
+        bytes.extend([0, 1, 5]);
+        bytes.extend(b"stone");
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend((-3i32).to_le_bytes());
+        bytes.extend(7i32.to_le_bytes());
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend([1, 200, 2, 1]);
+        let data = decode(&bytes, |_| Some(3)).unwrap();
+        assert_eq!(data.edits[&IVec2::new(-3, 7)][&(1, 200, 2)], 3);
     }
 }

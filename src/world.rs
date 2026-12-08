@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bevy::math::{IVec2, IVec3, Vec3};
 
 pub const CHUNK: i32 = 16;
-pub const HEIGHT: i32 = 256;
+pub const HEIGHT: i32 = 384;
 
 pub const HALF_WIDTH: f32 = 0.3;
 pub const STAND_HEIGHT: f32 = 1.8;
@@ -73,7 +73,7 @@ impl Section {
     }
 }
 
-/// A 16 x 256 x 16 column of blocks, in 16 sections from the bottom up.
+/// A 16 x 384 x 16 column of blocks, in 24 sections from the bottom up.
 #[derive(Clone)]
 pub struct Chunk {
     sections: Vec<Section>,

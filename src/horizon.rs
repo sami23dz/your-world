@@ -88,6 +88,7 @@ pub struct Palette {
     sand: [f32; 3],
     water: [f32; 3],
     leaves: [f32; 3],
+    pine: [f32; 3],
     snow: [f32; 3],
     wood: [f32; 3],
 }
@@ -111,6 +112,7 @@ impl Palette {
             water: paint("water"),
             // Real leaves are speckled with gaps and read darker than their flat average.
             leaves: paint("leaves").map(|c| c * 0.75),
+            pine: paint("pine_leaves").map(|c| c * 0.75),
             snow: paint("snow"),
             wood: linear(colors("wood").1),
         }
@@ -133,7 +135,7 @@ impl Palette {
 
     /// Texture layers of the blocks the land is made of, by name: `layer(name, side)`.
     pub fn with_layers(mut self, layer: impl Fn(&str, bool) -> usize) -> Self {
-        let names = ["grass", "dirt", "stone", "sand", "leaves", "snow", "wood"];
+        let names = ["grass", "dirt", "stone", "sand", "leaves", "snow", "wood", "pine_leaves"];
         self.layers = Arc::new(names.map(|n| (n.to_string(), [layer(n, false) as u32 + 1, layer(n, true) as u32 + 1])).into());
         self
     }
@@ -157,6 +159,7 @@ enum Kind {
     Sand,
     Grass,
     Forest,
+    Pines,
     Mountain,
 }
 
@@ -188,6 +191,9 @@ fn sample(g: &Generator, edits: &FarEdits, level: usize, x: i32, z: i32) -> Cell
     let (kind, canopy) = match c.biome {
         Biome::Mountains => (Kind::Mountain, 0),
         _ if c.height <= g.sea + 1 => (Kind::Sand, 0),
+        Biome::Desert => (Kind::Sand, 0),
+        Biome::Pines if s > 4 && s <= 8 => (Kind::Pines, 5),
+        Biome::Pines if s > 8 => (Kind::Pines, 11),
         // Trees too small to draw one by one still lift and darken the forest.
         Biome::Forest if s > 4 && s <= 8 => (Kind::Forest, 4),
         Biome::Forest if s > 8 => (Kind::Forest, 9),
@@ -204,15 +210,15 @@ type Tops = Vec<Option<(i32, u8, i32)>>;
 pub struct FarEdits {
     chunks: Arc<HashMap<IVec2, (u64, Arc<BTreeMap<(i32, i32, i32), u8>>)>>,
     tops: Arc<Mutex<HashMap<IVec2, (u64, Arc<Tops>)>>>,
-    leaves: u8,
+    leaves: [u8; 2],
     water: u8,
 }
 
 /// The highest block that is not air or leaves, as (height, id).
-fn ground(chunk: &Chunk, leaves: u8, x: i32, z: i32) -> (i32, u8) {
+fn ground(chunk: &Chunk, leaves: [u8; 2], x: i32, z: i32) -> (i32, u8) {
     for y in (0..chunk.top.min(HEIGHT)).rev() {
         let id = chunk.get(x, y, z);
-        if id != 0 && id != leaves {
+        if id != 0 && !leaves.contains(&id) {
             return (y, id);
         }
     }
@@ -220,7 +226,7 @@ fn ground(chunk: &Chunk, leaves: u8, x: i32, z: i32) -> (i32, u8) {
 }
 
 impl FarEdits {
-    pub fn new(leaves: u8, water: u8) -> Self {
+    pub fn new(leaves: [u8; 2], water: u8) -> Self {
         FarEdits { leaves, water, ..FarEdits::default() }
     }
 
@@ -376,7 +382,8 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 Kind::Sand => (look(palette.sand, "sand", false), look(palette.sand, "sand", true)),
                 Kind::Grass => (look(palette.grass, "grass", false), look(palette.dirt, "grass", true)),
                 Kind::Forest => (look(palette.leaves, "leaves", false), look(palette.leaves, "leaves", true)),
-                Kind::Mountain if c.top > g.sea + 87 && slope < 2.0 => (look(palette.snow, "snow", false), look(palette.stone, "stone", true)),
+                Kind::Pines => (look(palette.pine, "pine_leaves", false), look(palette.pine, "pine_leaves", true)),
+                Kind::Mountain if g.far_snowy(origin.x + i * s, origin.y + j * s, c.top, slope) => (look(palette.snow, "snow", false), look(palette.stone, "stone", true)),
                 Kind::Mountain if sides >= 2 => (look(palette.stone, "stone", false), look(palette.stone, "stone", true)),
                 Kind::Mountain => (look(palette.grass, "grass", false), look(palette.stone, "stone", true)),
             };
@@ -387,19 +394,36 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 tint(top, wx, wz),
                 top.1,
             );
+            let cap = match c.kind {
+                Kind::Mountain => g.snow_cap(wx, wz).map(|h| h as f32 - drop),
+                _ => None,
+            };
+            let snow = (palette.snow, palette.tex("snow", true));
             // Walls down to each lower neighbor.
             for (n, (dx, dz)) in around.iter().zip([(1, 0), (-1, 0), (0, 1), (0, -1)]) {
                 let low = n.top as f32 - drop;
                 if low >= y {
                     continue;
                 }
-                let corners = match (dx, dz) {
-                    (1, _) => [Vec3::new(x1, y, z0), Vec3::new(x1, y, z1), Vec3::new(x1, low, z1), Vec3::new(x1, low, z0)],
-                    (-1, _) => [Vec3::new(x0, y, z0), Vec3::new(x0, y, z1), Vec3::new(x0, low, z1), Vec3::new(x0, low, z0)],
-                    (_, 1) => [Vec3::new(x0, y, z1), Vec3::new(x1, y, z1), Vec3::new(x1, low, z1), Vec3::new(x0, low, z1)],
-                    _ => [Vec3::new(x0, y, z0), Vec3::new(x1, y, z0), Vec3::new(x1, low, z0), Vec3::new(x0, low, z0)],
+                let mut side = |top: f32, bottom: f32, look: ([f32; 3], u32)| {
+                    let (a, b) = match (dx, dz) {
+                        (1, _) => ((x1, z0), (x1, z1)),
+                        (-1, _) => ((x0, z0), (x0, z1)),
+                        (_, 1) => ((x0, z1), (x1, z1)),
+                        _ => ((x0, z0), (x1, z0)),
+                    };
+                    let corners = [Vec3::new(a.0, top, a.1), Vec3::new(b.0, top, b.1), Vec3::new(b.0, bottom, b.1), Vec3::new(a.0, bottom, a.1)];
+                    data.quad(corners, Vec3::new(dx as f32, 0.0, dz as f32), tint(look, wx, wz), look.1);
                 };
-                data.quad(corners, Vec3::new(dx as f32, 0.0, dz as f32), tint(wall, wx, wz), wall.1);
+                // Summits are white all over, which is what shows from below.
+                match cap {
+                    Some(cap) if y > cap && low < cap => {
+                        side(y, cap, snow);
+                        side(cap, low, wall);
+                    }
+                    Some(cap) if y > cap => side(y, low, snow),
+                    _ => side(y, low, wall),
+                }
             }
         }
     }
@@ -420,7 +444,9 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 continue;
             }
             let (min, max) = (b.min - corner, b.max - corner);
-            let (color, layer) = if b.leaves {
+            let (color, layer) = if b.pine {
+                (palette.pine, palette.tex("pine_leaves", false))
+            } else if b.leaves {
                 (palette.leaves, palette.tex("leaves", false))
             } else {
                 (palette.wood, palette.tex("wood", true))
@@ -767,7 +793,7 @@ mod tests {
         for y in 0..220 {
             edits.insert((3, y, 3), stone);
         }
-        let mut far = FarEdits::new(g.leaves_id(), 0);
+        let mut far = FarEdits::new(g.foliage_ids(), 0);
         far.chunks = Arc::new(HashMap::from([(pos, (hash_edits(&edits), Arc::new(edits)))]));
         let (x, z) = (pos.x * CHUNK + 3, pos.y * CHUNK + 3);
         let cell = sample(&g, &far, 0, x - x % 2, z - z % 2);

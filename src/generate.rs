@@ -9,12 +9,21 @@ use crate::mods::Registry;
 use crate::noise::{fbm, hash, noise2, noise3, unit};
 use crate::world::{CHUNK, Chunk, HEIGHT};
 
+mod land;
+
+/// Which land a world is made of. Worlds keep the recipe they were created with.
+pub const CLASSIC: u32 = 1;
+pub const LATEST: u32 = 2;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Biome {
     Ocean,
     Plains,
     Forest,
     Mountains,
+    River,
+    Pines,
+    Desert,
 }
 
 #[derive(Clone, Copy)]
@@ -31,6 +40,7 @@ pub struct TreeBox {
     pub min: Vec3,
     pub max: Vec3,
     pub leaves: bool,
+    pub pine: bool,
 }
 
 /// Size classes of trees, as in `SIZES`.
@@ -41,6 +51,8 @@ pub const TOWER: usize = 2;
 #[derive(Clone)]
 pub struct Generator {
     pub seed: u64,
+    recipe: u32,
+    pine_leaves: u8,
     grass: u8,
     dirt: u8,
     stone: u8,
@@ -105,6 +117,8 @@ impl Generator {
     pub fn new(seed: u64, mods: &Registry) -> Self {
         Generator {
             seed,
+            recipe: CLASSIC,
+            pine_leaves: mods.id("pine_leaves"),
             grass: mods.id("grass"),
             dirt: mods.id("dirt"),
             stone: mods.id("stone"),
@@ -123,11 +137,19 @@ impl Generator {
         }
     }
 
+    pub fn with_recipe(mut self, recipe: u32) -> Self {
+        self.recipe = recipe;
+        self
+    }
+
     fn salt(&self, n: u64) -> u64 {
         self.seed.wrapping_add(n.wrapping_mul(0x2545_F491_4F6C_DD1D))
     }
 
     pub fn column(&self, x: i32, z: i32) -> Column {
+        if self.recipe != CLASSIC {
+            return self.land_column(x, z);
+        }
         let (fx, fz) = (x as f32, z as f32);
         // Bend the coordinates so coasts and borders wander.
         let wx = fx + fbm(self.salt(1), fx / 90.0, fz / 90.0, 3) * 38.0;
@@ -178,7 +200,7 @@ impl Generator {
         let shore = smooth(-0.22, 0.04, land);
         let floor = sea - 22.0 + rolling * 6.0;
         h = floor + (h - floor) * shore;
-        let height = (h.round() as i32).clamp(4, HEIGHT - 40);
+        let height = (h.round() as i32).clamp(4, 216);
 
         let biome = if height < self.sea {
             Biome::Ocean
@@ -246,9 +268,26 @@ impl Generator {
         })
     }
 
-    /// Block id of leaves, which the horizon looks past when it reads the ground.
-    pub fn leaves_id(&self) -> u8 {
-        self.leaves
+    /// Block ids of leaves, which the horizon looks past when it reads the ground.
+    pub fn foliage_ids(&self) -> [u8; 2] {
+        [self.leaves, self.pine_leaves]
+    }
+
+    /// Above this height a summit is snow all through, cliffs included.
+    pub fn snow_cap(&self, x: i32, z: i32) -> Option<i32> {
+        (self.recipe != CLASSIC).then(|| {
+            let jag = noise2(self.salt(13), x as f32 / 9.0, z as f32 / 9.0);
+            self.snow_line(x, z) + 55 + (jag * 10.0) as i32
+        })
+    }
+
+    /// Whether a far mountain cell looks snowy.
+    pub fn far_snowy(&self, x: i32, z: i32, top: i32, slope: f32) -> bool {
+        if self.recipe == CLASSIC {
+            return slope < 2.0 && top > self.sea + 87;
+        }
+        let line = self.snow_line(x, z);
+        top > line && (slope < 3.5 || top > line + 40)
     }
 
     pub fn chunk(&self, pos: IVec2) -> Chunk {
@@ -279,8 +318,16 @@ impl Generator {
                 // Sharp rock stays bare, flatter ledges grow grass, and the
                 // highest gentle ground wears snow.
                 let bare = mountain && (steep >= 6 || (steep >= 3 && patch > 0.0));
-                let snow_line = self.sea + 86 + (patch * 6.0) as i32;
-                let snowy = mountain && h > snow_line && steep <= 7;
+                let classic = self.recipe == CLASSIC;
+                let (bare, snowy) = if classic {
+                    (bare, mountain && h > self.sea + 86 + (patch * 6.0) as i32 && steep <= 7)
+                } else {
+                    let line = self.snow_line(x, z) + (patch * 8.0) as i32;
+                    let rocky = steep >= 7 || (mountain && ((steep >= 4 && patch > 0.0) || (h > line - 28 && patch > 0.35)));
+                    (rocky, h > line && (steep <= 9 || h > line + 40))
+                };
+                let cap = self.snow_cap(x, z).unwrap_or(HEIGHT);
+                let desert = column.biome == Biome::Desert;
                 let beach = h <= self.sea + 1;
                 for y in 0..=h.max(column.water) {
                     let id = if y > h {
@@ -291,11 +338,11 @@ impl Generator {
                         blend(t, |d| grid[(((low.y + d.y) * side + low.z + d.z) * side + low.x + d.x) as usize])
                     }) {
                         0
-                    } else if snowy && y >= h - 1 {
+                    } else if (snowy && y >= h - 1) || y > cap {
                         self.snow
                     } else if bare || y < h - 3 {
                         self.stone
-                    } else if beach {
+                    } else if beach || desert {
                         self.sand
                     } else if y < h {
                         self.dirt
@@ -312,13 +359,20 @@ impl Generator {
     }
 
     /// The tree rooted in one grid square of a size class, if any.
-    fn tree_in(&self, class: usize, gx: i32, gz: i32) -> Option<IVec3> {
+    fn tree_in(&self, class: usize, gx: i32, gz: i32) -> Option<(IVec3, bool)> {
         let (size, spacing, _) = SIZES[class];
         let salt = self.salt(40 + class as u64);
         let jitter = |n| (unit(salt, gx, n, gz) * spacing as f32 * 0.7) as i32;
         let (x, z) = (gx * spacing + jitter(1), gz * spacing + jitter(2));
         let column = self.column(x, z);
+        let classic = self.recipe == CLASSIC;
         let chance = match (column.biome, size) {
+            (Biome::Pines, Size::Small) => 0.7,
+            (Biome::Pines, Size::House) => 0.8,
+            (Biome::Forest, Size::Tower) if !classic => 0.2,
+            (Biome::Plains, Size::Tower) if !classic => 0.006,
+            (Biome::Mountains, Size::Small) if !classic => 0.35,
+            (Biome::Mountains, Size::House) if !classic => 0.18,
             (Biome::Forest, Size::Small) => 0.55,
             (Biome::Forest, Size::House) => 0.62,
             (Biome::Forest, Size::Tower) => 0.55,
@@ -328,11 +382,18 @@ impl Generator {
             (Biome::Mountains, Size::Small) => 0.04,
             _ => 0.0,
         };
-        let dry = column.height > self.sea + 1 && column.height < self.sea + 60;
+        let treeline = if classic { 60 } else { 105 };
+        let dry = column.height > self.sea + 1 && column.height < self.sea + treeline;
         let base = IVec3::new(x, column.height, z);
         // No trees hovering over a cave mouth.
         (dry && unit(salt, gx, 0, gz) < chance * self.trees && !self.cave(x, column.height, z, column))
-            .then_some(base)
+            .then(|| (base, !classic && size != Size::Tower && self.is_pine(column.biome, x, z)))
+    }
+
+    /// Pines take over gradually as the climate cools.
+    fn is_pine(&self, biome: Biome, x: i32, z: i32) -> bool {
+        let share = smooth(0.04, -0.09, self.climate(x as f32, z as f32).0);
+        biome == Biome::Mountains || unit(self.salt(121), x, 0, z) < share
     }
 
     /// The trees of one size class rooted in `min..max` (blocks, x and z), each as a few
@@ -345,7 +406,7 @@ impl Generator {
         let mut boxes = Vec::new();
         for gz in first.y..=last.y {
             for gx in first.x..=last.x {
-                let Some(base) = self.tree_in(class, gx, gz) else { continue };
+                let Some((base, pine)) = self.tree_in(class, gx, gz) else { continue };
                 if base.x < min.x || base.x >= max.x || base.z < min.y || base.z >= max.y {
                     continue;
                 }
@@ -357,9 +418,23 @@ impl Generator {
                         min: Vec3::new(center.x - half, foot.y + low, center.z - half),
                         max: Vec3::new(center.x + half, foot.y + high, center.z + half),
                         leaves,
+                        pine: leaves && pine,
                     });
                 };
+                if pine {
+                    let (height, wide) = pine_size(class, random);
+                    put(foot, if class == SMALL { 0.5 } else { 1.0 }, 0.0, height * 0.3, false);
+                    for (low, high, share) in [(0.22, 0.52, 1.0), (0.52, 0.8, 0.65), (0.8, 1.08, 0.3)] {
+                        put(foot, wide * share * 0.85, height * low, height * high, true);
+                    }
+                    continue;
+                }
                 match class {
+                    SMALL if self.recipe != CLASSIC => {
+                        let height = 4.0 + r(2) * 3.0;
+                        put(foot, 0.5, 0.0, height, false);
+                        tiers(&mut put, foot, 2.4 + r(5) * 0.6, height - 1.5, height + 3.0);
+                    }
                     SMALL => {
                         let height = 4.5 + r(2) * 3.0;
                         let angle = r(1) * std::f32::consts::TAU;
@@ -395,10 +470,13 @@ impl Generator {
             let last = (origin + CHUNK + reach).map(|v| v.div_euclid(spacing));
             for gz in first.y..=last.y {
                 for gx in first.x..=last.x {
-                    let Some(base) = self.tree_in(class, gx, gz) else { continue };
-                    let mut brush = Brush { chunk, origin, wood: self.wood, leaves: self.leaves };
+                    let Some((base, pine)) = self.tree_in(class, gx, gz) else { continue };
+                    let leaves = if pine { self.pine_leaves } else { self.leaves };
+                    let mut brush = Brush { chunk, origin, wood: self.wood, leaves };
                     let random = hash(self.salt(60), base.x, class as i32, base.z);
                     match size {
+                        _ if pine => brush.pine(base, class, random),
+                        Size::Small if self.recipe != CLASSIC => brush.oak(base, random),
                         Size::Small => brush.small(base, random),
                         Size::House => brush.spreading(base, random),
                         Size::Tower => brush.tower(base, random),
@@ -414,6 +492,11 @@ impl Generator {
             (hash(self.seed, 1, 2, 3) % 4000) as i32 - 2000,
             (hash(self.seed, 4, 5, 6) % 4000) as i32 - 2000,
         );
+        if self.recipe != CLASSIC
+            && let Some((x, z)) = self.scenic_spawn((start.x, start.y))
+        {
+            return IVec3::new(x, self.column(x, z).height + 1, z);
+        }
         let mut fallback = None;
         for i in 0..4000 {
             // Walk outward in a golden-angle spiral.
@@ -431,6 +514,12 @@ impl Generator {
         }
         fallback.unwrap_or(IVec3::new(start.x, self.sea + 1, start.y))
     }
+}
+
+/// Height and widest radius of a conifer.
+fn pine_size(class: usize, random: u64) -> (f32, f32) {
+    let r = unit(random, 90, 0, 0);
+    if class == SMALL { (7.0 + r * 5.0, 3.3) } else { (17.0 + r * 12.0, 4.9) }
 }
 
 /// Draws tree parts, keeping only the cells inside the chunk being built.
@@ -483,6 +572,36 @@ impl Brush<'_> {
     fn crown(&mut self, center: Vec3, wide: f32, tall: f32, random: u64) {
         self.blob(center, Vec3::new(wide, tall, wide), self.leaves, random | 1);
         self.blob(center + Vec3::Y * tall * 0.55, Vec3::new(wide * 0.65, tall * 0.8, wide * 0.65), self.leaves, random | 1);
+    }
+
+    /// A tall, narrow conifer: rings of needles, wide and narrow in turn.
+    fn pine(&mut self, base: IVec3, class: usize, random: u64) {
+        let (height, wide) = pine_size(class, random);
+        let foot = base.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        let thick = if class == SMALL { 0.6 } else { 1.1 };
+        self.limb(foot - Vec3::Y, foot + Vec3::Y * height * 0.4, foot + Vec3::Y * height * 0.8, thick, 0.6);
+        let (low, high) = ((height * 0.2) as i32, height as i32);
+        for y in low..=high {
+            let t = (y - low) as f32 / (high - low).max(1) as f32;
+            let ring = if (high - y) % 2 == 0 { 0.7 } else { 1.0 };
+            let radius = (wide * (1.0 - t) * ring).max(1.1);
+            self.blob(foot + Vec3::Y * (y as f32 + 0.5), Vec3::new(radius, 0.5, radius), self.leaves, 0);
+        }
+        self.blob(foot + Vec3::Y * (high as f32 + 1.5), Vec3::new(0.5, 1.0, 0.5), self.leaves, 0);
+    }
+
+    /// A young broadleaf: a straight trunk under a round head.
+    fn oak(&mut self, base: IVec3, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        let height = 4.0 + r(2) * 3.0;
+        let top = foot + Vec3::Y * height;
+        self.limb(foot - Vec3::Y, foot + Vec3::Y * height * 0.5, top, 0.6, 0.6);
+        let wide = 2.4 + r(5) * 0.6;
+        self.blob(top + Vec3::Y * 0.5, Vec3::new(wide, wide * 0.9, wide), self.leaves, random | 1);
+        let angle = r(1) * std::f32::consts::TAU;
+        let side = top + Vec3::new(angle.cos(), -0.4, angle.sin()) * 1.8;
+        self.blob(side, Vec3::splat(1.6), self.leaves, random | 1);
     }
 
     /// A young windswept tree: an S-bent trunk with two flat tufts.
@@ -637,6 +756,51 @@ mod tests {
         assert!(hollow > 100, "{hollow}");
     }
 
+    #[test]
+    fn latest_land_has_every_biome_tall_peaks_and_rivers() {
+        let g = generator(7).with_recipe(LATEST);
+        let mut count = std::collections::HashMap::new();
+        let mut highest = 0;
+        for x in (-6000..6000).step_by(24) {
+            for z in (-6000..6000).step_by(24) {
+                let c = g.column(x, z);
+                highest = highest.max(c.height);
+                *count.entry(format!("{:?}", c.biome)).or_insert(0) += 1;
+            }
+        }
+        eprintln!("{count:?} highest {highest}");
+        assert_eq!(count.len(), 7, "{count:?}");
+        assert!(highest > 230 && highest < HEIGHT - 20, "{highest}");
+        for seed in [1, 2, 3, 99] {
+            let g = generator(seed).with_recipe(LATEST);
+            let s = g.spawn();
+            assert!(s.y > g.sea, "{s}");
+        }
+    }
+
+    #[test]
+    fn latest_chunks_have_sand_pines_and_snow() {
+        let g = generator(7).with_recipe(LATEST);
+        let find = |want: Biome| {
+            (0..250000)
+                .map(|i| IVec2::new((i % 500 - 250) * 2, (i / 500 - 250) * 2))
+                .find(|p| g.column(p.x * CHUNK + 8, p.y * CHUNK + 8).biome == want)
+                .unwrap()
+        };
+        let has = |pos: IVec2, id: u8| {
+            let chunk = g.chunk(pos);
+            (0..HEIGHT).any(|y| (0..CHUNK * CHUNK).any(|i| chunk.get(i % CHUNK, y, i / CHUNK) == id))
+        };
+        assert!(has(find(Biome::Desert), g.sand));
+        let cold = find(Biome::Pines);
+        assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), g.pine_leaves) || has(cold + IVec2::new(0, d), g.pine_leaves)));
+        let peak = (0..250000)
+            .map(|i| IVec2::new((i % 500 - 250) * 2, (i / 500 - 250) * 2))
+            .find(|p| g.column(p.x * CHUNK + 8, p.y * CHUNK + 8).height > g.sea + 190)
+            .unwrap();
+        assert!(has(peak, g.snow));
+    }
+
     /// `cargo test tower_save -- --ignored` writes `/tmp/claude-0/ywt/world.yw`: seed 42 with a
     /// stone tower, a wood house and a pit far from the player, to look at edits on the horizon.
     #[test]
@@ -722,7 +886,7 @@ mod tests {
     #[test]
     #[ignore]
     fn map() {
-        let g = generator(7);
+        let g = generator(7).with_recipe(LATEST);
         let size = 700;
         let mut out = format!("P6 {size} {size} 255\n").into_bytes();
         for pz in 0..size {
@@ -734,6 +898,9 @@ mod tests {
                     Biome::Plains => [130.0, 200.0, 80.0],
                     Biome::Forest => [40.0, 120.0, 50.0],
                     Biome::Mountains => [150.0, 145.0, 140.0],
+                    Biome::River => [60.0, 140.0, 220.0],
+                    Biome::Pines => [30.0, 85.0, 65.0],
+                    Biome::Desert => [230.0, 205.0, 130.0],
                 };
                 let light = 1.0 + ((c.height - west.height) as f32 * 0.06).clamp(-0.35, 0.35)
                     + (c.height - 70) as f32 * 0.003;
