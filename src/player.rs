@@ -192,11 +192,18 @@ pub fn load_world(
     commands.insert_resource(save::Slot::new(path, seed, terrain.world.edit_version()));
     commands.insert_resource(terrain);
     commands.insert_resource(clock);
+    let layout = render::Layout::new(&registry.blocks);
     let palette = Palette::new(|name| {
         let id = registry.id(name) as usize;
         id.checked_sub(1).map_or((0x808080, 0x808080), |i| (registry.blocks[i].top, registry.blocks[i].side))
     })
-    .with_blocks(registry.blocks.iter().map(|b| (b.top, b.side)));
+        .with_blocks(registry.blocks.iter().enumerate().map(|(row, b)| {
+        (b.top, b.side, [layout.far(row, 0), layout.far(row, 1)])
+    }))
+    .with_layers(|name, side| {
+        let row = (registry.id(name) as usize).saturating_sub(1);
+        layout.far(row, side as usize)
+    });
     let far_edits = crate::horizon::FarEdits::new(registry.id("leaves"), registry.id("water"));
     commands.insert_resource(Horizon::new(far, palette, far_edits));
     commands.insert_resource(Blocks(registry.blocks));

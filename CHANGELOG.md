@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Horizon wears the real block textures (grass, stone, sand, snow, leaves, trunks, built blocks), so far land looks like the near blocks, only bigger (C1, asked by Sami).
 - Horizon shows what you built or dug in chunks that are not loaded (towers, houses, pits, chopped trees), and far trees no longer stand on changed ground (C1).
 - Screenshot variables `YW_PLAY`, `YW_TIME`, `YW_CAM` and a first set of horizon "before" screenshots for review (C1).
 - Performance: chunks are stored compressed, using much less memory (C3).
