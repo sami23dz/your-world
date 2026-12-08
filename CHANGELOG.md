@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Breaking takes time outside Creative: hold Break and cracks grow over the block in ten stages until it breaks; time depends on the block (C1, asked by Sami).
 - Grass, dirt and stone textures calmer: lower contrast and fewer specks (C2).
 - Distant mountains show their shape, and the see-through slits in them are gone (C3, asked by Sami).
 - Grassy hillsides are green: turf runs down one-block steps (C3, asked by Sami).
