@@ -195,8 +195,10 @@ pub fn load_world(
     let palette = Palette::new(|name| {
         let id = registry.id(name) as usize;
         id.checked_sub(1).map_or((0x808080, 0x808080), |i| (registry.blocks[i].top, registry.blocks[i].side))
-    });
-    commands.insert_resource(Horizon::new(far, palette));
+    })
+    .with_blocks(registry.blocks.iter().map(|b| (b.top, b.side)));
+    let far_edits = crate::horizon::FarEdits::new(registry.id("leaves"), registry.id("water"));
+    commands.insert_resource(Horizon::new(far, palette, far_edits));
     commands.insert_resource(Blocks(registry.blocks));
 
     let start = capture.or(saved.as_ref().and_then(|s| s.player)).unwrap_or(save::PlayerState {

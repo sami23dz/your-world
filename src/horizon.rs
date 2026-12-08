@@ -9,7 +9,8 @@
 //! Everything comes straight from the seeded generator, so nothing has to be visited
 //! first. Tiles are built on background threads and kept until they are far behind.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -27,6 +28,7 @@ use crate::player::Player;
 use crate::settings::{HORIZON_REACH, Settings};
 use crate::sky::SkyDome;
 use crate::stream::Terrain;
+use crate::world::{CHUNK, Chunk, HEIGHT, World};
 
 /// Cell sizes in blocks, one per ring, fine to coarse.
 const SIZES: [i32; 11] = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
@@ -74,8 +76,10 @@ fn span(level: usize, tile: IVec2, eye: Vec2) -> (f32, f32) {
 }
 
 /// Block colors, linear, for painting the far land.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Palette {
+    /// Top and side color of every block, by id minus one.
+    blocks: Arc<[([f32; 3], [f32; 3])]>,
     grass: [f32; 3],
     dirt: [f32; 3],
     stone: [f32; 3],
@@ -96,6 +100,7 @@ impl Palette {
         };
         let paint = |name: &str| linear(colors(name).0);
         Palette {
+            blocks: Arc::from(Vec::new()),
             grass: paint("grass"),
             dirt: paint("dirt"),
             stone: paint("stone"),
@@ -109,8 +114,28 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// Gives the palette the colors of every block (0xRRGGBB top and side, id 1 first), so
+    /// whatever the player built shows in its own colors.
+    pub fn with_blocks(mut self, colors: impl IntoIterator<Item = (u32, u32)>) -> Self {
+        let linear = |rgb: u32| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            let c = Color::srgb_u8(r, g, b).to_linear();
+            [c.red, c.green, c.blue]
+        };
+        self.blocks = colors.into_iter().map(|(top, side)| (linear(top), linear(side))).collect();
+        self
+    }
+
+    fn block(&self, id: u8) -> ([f32; 3], [f32; 3]) {
+        (id as usize).checked_sub(1).and_then(|i| self.blocks.get(i)).copied().unwrap_or(([0.5; 3], [0.5; 3]))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
+    /// Ground the player changed: the block on top.
+    Block(u8),
     Water,
     Sand,
     Grass,
@@ -126,8 +151,12 @@ struct Cell {
 }
 
 /// The cell whose corner is at (x, z).
-fn sample(g: &Generator, level: usize, x: i32, z: i32) -> Cell {
+fn sample(g: &Generator, edits: &FarEdits, level: usize, x: i32, z: i32) -> Cell {
     let s = cell(level);
+    if let Some((top, id, _)) = edits.changed(g, IVec2::new(x, z), IVec2::new(x + s, z + s)) {
+        let kind = if id == edits.water { Kind::Water } else { Kind::Block(id) };
+        return Cell { top: top + 1, kind };
+    }
     let c = g.column(x + s / 2, z + s / 2);
     if c.water > c.height {
         return Cell { top: c.water + 1, kind: Kind::Water };
@@ -148,6 +177,93 @@ fn sample(g: &Generator, level: usize, x: i32, z: i32) -> Cell {
         _ => (Kind::Grass, 0),
     };
     Cell { top: height + 1 + canopy, kind }
+}
+
+/// Where the ground differs from what the generator would make: (top, block, change in height).
+type Tops = Vec<Option<(i32, u8, i32)>>;
+
+/// What the player changed in chunks that are not loaded, so the horizon can show it.
+#[derive(Clone, Default)]
+pub struct FarEdits {
+    chunks: Arc<HashMap<IVec2, (u64, Arc<BTreeMap<(i32, i32, i32), u8>>)>>,
+    tops: Arc<Mutex<HashMap<IVec2, (u64, Arc<Tops>)>>>,
+    leaves: u8,
+    water: u8,
+}
+
+/// The highest block that is not air or leaves, as (height, id).
+fn ground(chunk: &Chunk, leaves: u8, x: i32, z: i32) -> (i32, u8) {
+    for y in (0..chunk.top.min(HEIGHT)).rev() {
+        let id = chunk.get(x, y, z);
+        if id != 0 && id != leaves {
+            return (y, id);
+        }
+    }
+    (-1, 0)
+}
+
+impl FarEdits {
+    pub fn new(leaves: u8, water: u8) -> Self {
+        FarEdits { leaves, water, ..FarEdits::default() }
+    }
+
+    fn tops(&self, g: &Generator, pos: IVec2) -> Option<Arc<Tops>> {
+        let (hash, edits) = self.chunks.get(&pos)?;
+        if let Some((h, t)) = self.tops.lock().unwrap().get(&pos)
+            && h == hash
+        {
+            return Some(t.clone());
+        }
+        let pristine = g.chunk(pos);
+        let mut edited = pristine.clone();
+        for (&(x, y, z), &id) in edits.iter() {
+            edited.set(x, y, z, id);
+        }
+        let mut tops = vec![None; (CHUNK * CHUNK) as usize];
+        for z in 0..CHUNK {
+            for x in 0..CHUNK {
+                let (before, after) = (ground(&pristine, self.leaves, x, z), ground(&edited, self.leaves, x, z));
+                if before != after {
+                    tops[(z * CHUNK + x) as usize] = Some((after.0, after.1, after.0 - before.0));
+                }
+            }
+        }
+        let tops = Arc::new(tops);
+        self.tops.lock().unwrap().insert(pos, (*hash, tops.clone()));
+        Some(tops)
+    }
+
+    /// The biggest change to the ground inside a rectangle of blocks (max exclusive).
+    fn changed(&self, g: &Generator, min: IVec2, max: IVec2) -> Option<(i32, u8, i32)> {
+        if self.chunks.is_empty() {
+            return None;
+        }
+        let (c0, c1) = (min.div_euclid(IVec2::splat(CHUNK)), (max - 1).div_euclid(IVec2::splat(CHUNK)));
+        let mut best: Option<(i32, u8, i32)> = None;
+        for cz in c0.y..=c1.y {
+            for cx in c0.x..=c1.x {
+                let pos = IVec2::new(cx, cz);
+                let Some(tops) = self.tops(g, pos) else { continue };
+                let (lo, hi) = (min.max(pos * CHUNK) - pos * CHUNK, (max.min(pos * CHUNK + CHUNK)) - pos * CHUNK);
+                for z in lo.y..hi.y {
+                    for x in lo.x..hi.x {
+                        if let Some(t) = tops[(z * CHUNK + x) as usize]
+                            && best.is_none_or(|b| t.2.abs() > b.2.abs())
+                        {
+                            best = Some(t);
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
+}
+
+fn hash_edits(edits: &BTreeMap<(i32, i32, i32), u8>) -> u64 {
+    edits.iter().fold(0xcbf29ce484222325u64, |h, (&(x, y, z), &id)| {
+        [x as u64, y as u64, z as u64, id as u64].iter().fold(h, |h, &v| (h ^ v).wrapping_mul(0x100000001b3))
+    })
 }
 
 /// Triangles for one tile, before they become a Bevy mesh.
@@ -204,14 +320,14 @@ fn sink(level: usize) -> f32 {
 }
 
 /// Builds one tile of one level. Positions are relative to the tile's corner.
-pub fn build_tile(g: &Generator, level: usize, tile: IVec2, palette: &Palette) -> TileData {
+pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, palette: &Palette) -> TileData {
     let s = cell(level);
     let origin = tile * tile_size(level);
     // One extra ring of cells, so faces between tiles are drawn the same on both sides.
     let side = CELLS + 2;
     let cells: Vec<Cell> = (-1..=CELLS)
         .flat_map(|j| (-1..=CELLS).map(move |i| (i, j)))
-        .map(|(i, j)| sample(g, level, origin.x + i * s, origin.y + j * s))
+        .map(|(i, j)| sample(g, edits, level, origin.x + i * s, origin.y + j * s))
         .collect();
     let at = |i: i32, j: i32| cells[((j + 1) * side + i + 1) as usize];
     let drop = sink(level);
@@ -233,6 +349,7 @@ pub fn build_tile(g: &Generator, level: usize, tile: IVec2, palette: &Palette) -
             let slope = around.iter().map(steep).fold(0.0, f32::max);
             let (top, wall) = match c.kind {
                 Kind::Water => (palette.water, palette.water),
+                Kind::Block(id) => palette.block(id),
                 Kind::Sand => (palette.sand, palette.dirt),
                 Kind::Grass => (palette.grass, palette.dirt),
                 Kind::Forest => (palette.leaves, palette.leaves),
@@ -273,6 +390,10 @@ pub fn build_tile(g: &Generator, level: usize, tile: IVec2, palette: &Palette) -
     let corner = Vec3::new(origin.x as f32, 0.0, origin.y as f32);
     for &class in classes {
         for b in g.far_trees(class, origin, origin + size) {
+            let at = IVec2::new(((b.min.x + b.max.x) / 2.0) as i32, ((b.min.z + b.max.z) / 2.0) as i32);
+            if edits.changed(g, at - 1, at + 2).is_some() {
+                continue;
+            }
             let (min, max) = (b.min - corner, b.max - corner);
             let color = if b.leaves { vary(palette.leaves, b.min.x as i32, b.min.z as i32) } else { palette.wood };
             data.cuboid(min, max, color, b.leaves);
@@ -291,11 +412,58 @@ pub struct Horizon {
     material: Handle<BlockMaterial>,
     palette: Palette,
     tiles: HashMap<(usize, IVec2), Slot>,
+    edits: FarEdits,
+    /// Every edited chunk with a fingerprint of its edits, and the version it was read at.
+    all: HashMap<IVec2, (u64, Arc<BTreeMap<(i32, i32, i32), u8>>)>,
+    version: Option<u64>,
+    wait: f32,
 }
 
 impl Horizon {
-    pub fn new(material: Handle<BlockMaterial>, palette: Palette) -> Self {
-        Horizon { material, palette, tiles: HashMap::new() }
+    pub fn new(material: Handle<BlockMaterial>, palette: Palette, edits: FarEdits) -> Self {
+        Horizon { material, palette, tiles: HashMap::new(), edits, all: HashMap::new(), version: None, wait: 0.0 }
+    }
+
+    /// Looks for edited chunks that left or entered the loaded area, or changed, and throws
+    /// away the tiles that show them so they are built again.
+    fn follow_edits(&mut self, world: &World, commands: &mut Commands) {
+        if self.version != Some(world.edit_version()) {
+            self.version = Some(world.edit_version());
+            let old = std::mem::take(&mut self.all);
+            for (&pos, edits) in world.edits() {
+                let hash = hash_edits(edits);
+                let kept = old.get(&pos).filter(|(h, _)| *h == hash).map(|(_, e)| e.clone());
+                self.all.insert(pos, (hash, kept.unwrap_or_else(|| Arc::new(edits.clone()))));
+            }
+        }
+        // Loaded chunks show themselves.
+        let far: HashMap<IVec2, (u64, Arc<BTreeMap<(i32, i32, i32), u8>>)> =
+            self.all.iter().filter(|(pos, _)| !world.loaded(**pos)).map(|(p, v)| (*p, v.clone())).collect();
+        let mut changed = Vec::new();
+        for (pos, (hash, _)) in &far {
+            if self.edits.chunks.get(pos).is_none_or(|(h, _)| h != hash) {
+                changed.push(*pos);
+            }
+        }
+        changed.extend(self.edits.chunks.keys().filter(|p| !far.contains_key(*p)));
+        if changed.is_empty() {
+            return;
+        }
+        self.edits.chunks = Arc::new(far);
+        for pos in changed {
+            let (low, high) = (pos * CHUNK, pos * CHUNK + CHUNK);
+            for level in 0..LEVELS {
+                let (size, pad) = (tile_size(level), cell(level));
+                let (first, last) = ((low - pad).div_euclid(IVec2::splat(size)), (high + pad).div_euclid(IVec2::splat(size)));
+                for z in first.y..=last.y {
+                    for x in first.x..=last.x {
+                        if let Some(Slot::Ready(entity)) = self.tiles.remove(&(level, IVec2::new(x, z))) {
+                            commands.entity(entity).despawn();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Removes every tile, before another world replaces this one.
@@ -315,8 +483,14 @@ pub fn stream_horizon(
     mut meshes: ResMut<Assets<Mesh>>,
     terrain: Res<Terrain>,
     settings: Res<Settings>,
+    time: Res<Time>,
     player: Single<&Player>,
 ) {
+    horizon.wait -= time.delta_secs();
+    if horizon.wait <= 0.0 {
+        horizon.wait = 0.5;
+        horizon.follow_edits(&terrain.world, &mut commands);
+    }
     let levels = levels_for(HORIZON_REACH[settings.horizon.min(HORIZON_REACH.len() - 1)]);
     let eye = player.feet().xz();
 
@@ -378,8 +552,8 @@ pub fn stream_horizon(
     let pool = AsyncComputeTaskPool::get();
     for (_, level, tile) in wanted.into_iter().take(BUILDING - busy) {
         let generator = terrain.generator.clone();
-        let palette = horizon.palette;
-        let task = pool.spawn(async move { build_tile(&generator, level, tile, &palette).into_mesh(level) });
+        let (palette, edits) = (horizon.palette.clone(), horizon.edits.clone());
+        let task = pool.spawn(async move { build_tile(&generator, &edits, level, tile, &palette).into_mesh(level) });
         horizon.tiles.insert((level, tile), Slot::Building(task));
     }
 }
@@ -455,7 +629,7 @@ mod tests {
     fn every_level_costs_about_the_same() {
         let g = generator();
         let palette = palette();
-        let counts: Vec<usize> = (0..3).map(|l| build_tile(&g, l, IVec2::new(2, -3), &palette).positions.len()).collect();
+        let counts: Vec<usize> = (0..3).map(|l| build_tile(&g, &FarEdits::default(), l, IVec2::new(2, -3), &palette).positions.len()).collect();
         // Far tiles cover more ground but hold the same number of cells.
         for c in &counts {
             assert!(*c >= 4 * (CELLS * CELLS) as usize, "{counts:?}");
@@ -466,7 +640,7 @@ mod tests {
     #[test]
     fn tiles_are_built_the_same_every_time() {
         let g = generator();
-        let (a, b) = (build_tile(&g, 1, IVec2::new(1, 1), &palette()), build_tile(&g, 1, IVec2::new(1, 1), &palette()));
+        let (a, b) = (build_tile(&g, &FarEdits::default(), 1, IVec2::new(1, 1), &palette()), build_tile(&g, &FarEdits::default(), 1, IVec2::new(1, 1), &palette()));
         assert_eq!(a.positions, b.positions);
         assert_eq!(a.indices, b.indices);
     }
@@ -475,7 +649,7 @@ mod tests {
     fn a_tile_is_a_valid_mesh() {
         let g = generator();
         for level in [0, 1, 5] {
-            let t = build_tile(&g, level, IVec2::new(0, 0), &palette());
+            let t = build_tile(&g, &FarEdits::default(), level, IVec2::new(0, 0), &palette());
             assert_eq!(t.positions.len(), t.colors.len());
             assert!(t.indices.len() % 3 == 0);
             assert!(t.indices.iter().all(|&i| (i as usize) < t.positions.len()));
@@ -487,7 +661,7 @@ mod tests {
     #[test]
     fn faces_point_away_from_the_land() {
         let g = generator();
-        let t = build_tile(&g, 2, IVec2::new(0, 0), &palette());
+        let t = build_tile(&g, &FarEdits::default(), 2, IVec2::new(0, 0), &palette());
         // The first face of every tile is the top of a cell: it must face up.
         let p = |i: usize| Vec3::from(t.positions[t.indices[i] as usize]);
         let normal = (p(1) - p(0)).cross(p(2) - p(0));
@@ -499,8 +673,8 @@ mod tests {
         let g = generator();
         let (level, tile) = (2, IVec2::new(5, 5));
         let origin = tile * tile_size(level);
-        let c = sample(&g, level, origin.x, origin.y);
-        let t = build_tile(&g, level, tile, &palette());
+        let c = sample(&g, &FarEdits::default(), level, origin.x, origin.y);
+        let t = build_tile(&g, &FarEdits::default(), level, tile, &palette());
         let expected = c.top as f32 - sink(level);
         assert!((t.positions[0][1] - expected).abs() < 1e-3, "{} vs {expected}", t.positions[0][1]);
         let ground = g.column(origin.x + cell(level) / 2, origin.y + cell(level) / 2);
@@ -537,7 +711,7 @@ mod tests {
         let g = generator();
         for level in 0..LEVELS {
             let start = std::time::Instant::now();
-            let t = build_tile(&g, level, IVec2::new(3, 4), &palette());
+            let t = build_tile(&g, &FarEdits::default(), level, IVec2::new(3, 4), &palette());
             println!("level {level}: {:?}, {} vertices", start.elapsed(), t.positions.len());
         }
         // How many tiles a full horizon holds around one spot.
@@ -552,6 +726,33 @@ mod tests {
             })
             .sum();
         println!("tiles in a full horizon: {tiles}");
+    }
+
+    #[test]
+    fn edits_show_in_the_far_land_and_remove_trees() {
+        let g = generator();
+        let stone = crate::mods::base_mod().unwrap().id("stone");
+        let pos = IVec2::new(40, 40);
+        let mut edits = BTreeMap::new();
+        for y in 0..220 {
+            edits.insert((3, y, 3), stone);
+        }
+        let mut far = FarEdits::new(g.leaves_id(), 0);
+        far.chunks = Arc::new(HashMap::from([(pos, (hash_edits(&edits), Arc::new(edits)))]));
+        let (x, z) = (pos.x * CHUNK + 3, pos.y * CHUNK + 3);
+        let cell = sample(&g, &far, 0, x - x % 2, z - z % 2);
+        assert_eq!(cell.kind, Kind::Block(stone));
+        assert_eq!(cell.top, 220);
+        // Another chunk is untouched.
+        let plain = sample(&g, &far, 0, 0, 0);
+        assert_eq!(plain.top, sample(&g, &FarEdits::default(), 0, 0, 0).top);
+        // A coarse cell holding the tower shows it too.
+        assert_eq!(sample(&g, &far, 4, x.div_euclid(8) * 8, z.div_euclid(8) * 8).top, 220);
+        // Changing the edits changes what the cache returns.
+        let tile = IVec2::new(x.div_euclid(tile_size(0)), z.div_euclid(tile_size(0)));
+        let (with, without) = (build_tile(&g, &far, 0, tile, &palette()), build_tile(&g, &FarEdits::default(), 0, tile, &palette()));
+        assert!(with.positions.iter().any(|p| p[1] > 200.0));
+        assert!(without.positions.iter().all(|p| p[1] < 200.0));
     }
 
     #[test]
