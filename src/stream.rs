@@ -368,7 +368,7 @@ pub fn auto_quality(
     }
     // Haze hides where the loaded world ends, or, with a horizon, where the horizon ends.
     let reach = HORIZON_REACH[settings.horizon.min(HORIZON_REACH.len() - 1)];
-    let (start, end) = if reach > 0.0 { ((reach * 0.3).min(350.0), reach) } else { fog_range(terrain.view) };
+    let (start, end) = if reach > 0.0 { ((reach * 0.1).min(100.0), reach) } else { fog_range(terrain.view) };
     // The real chunks: the player's chunk and `view` more on every side.
     let center = chunk_of(player.feet().floor().as_ivec3());
     let cover = Vec4::new(

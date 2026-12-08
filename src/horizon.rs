@@ -1,13 +1,13 @@
 //! The horizon: terrain beyond the loaded chunks, drawn as big blocks.
 //!
-//! Far land is built in rings, and the farther the ring the coarser its cells: 2 blocks
-//! right at the edge of the real chunks, growing by about 1.4 times per ring up to 64
-//! blocks. Each ring reaches 64 cells out, so what you see is about equally sharp on
-//! screen at every distance, and no step in detail is bigger than a third. Cells are columns of the same colors as
-//! the real blocks, trees are boxes that follow the real trees, and the haze fades
-//! everything into the sky, so the real chunks hand over to the horizon without a seam.
-//! Everything comes straight from the seeded generator, so nothing has to be visited
-//! first. Tiles are built on background threads and kept until they are far behind.
+//! Far land is built in rings, and the farther the ring the coarser its cells: 1 block
+//! (like the real ones) out to 96 blocks, then 2, 3, 4, 6 ... up to 48 blocks. Each ring
+//! reaches 96 cells out, so a cell is never much bigger than a ninety-sixth of its distance and
+//! the fog, which thickens with distance, hides the rest. Cells are columns textured like the real
+//! blocks, trees are boxes that follow the real trees, and the fog fades everything into the
+//! sky, so the real chunks hand over to the horizon without a seam. Everything comes from
+//! the seeded generator plus what the player changed. Tiles are built on background
+//! threads and kept until they are far behind.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -31,7 +31,7 @@ use crate::stream::Terrain;
 use crate::world::{CHUNK, Chunk, HEIGHT, World};
 
 /// Cell sizes in blocks, one per ring, fine to coarse.
-const SIZES: [i32; 11] = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
+const SIZES: [i32; 11] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
 pub const LEVELS: usize = SIZES.len();
 /// Cells along one side of a tile.
 const CELLS: i32 = 32;
@@ -43,9 +43,10 @@ pub fn cell(level: usize) -> i32 {
     SIZES[level]
 }
 
-/// Where a level ends: 128, 192, 256, 384 ... 4096 blocks.
+/// Where a level ends: 96, 192, 288, 384, 576 ... 4608 blocks. A cell is never much more than
+/// a ninety-sixth of its distance, which the fog hides from about halfway out.
 pub fn outer(level: usize) -> f32 {
-    (64 * cell(level)) as f32
+    (96 * cell(level)) as f32
 }
 
 /// Where a level starts: where the one before it ends.
@@ -169,7 +170,7 @@ enum Kind {
     Mountain,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Cell {
     /// Height of the top face.
     top: i32,
@@ -376,24 +377,52 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
     let tint = |(color, layer): ([f32; 3], u32), x: i32, z: i32| vary(if layer > 0 { [1.0; 3] } else { color }, x, z);
     let mut data = TileData { period: s.min(4) as u32, ..TileData::default() };
     for j in 0..CELLS {
+        let mut merged_to = 0;
         for i in 0..CELLS {
             let c = at(i, j);
             let (x0, z0) = ((i * s) as f32, (j * s) as f32);
             let (x1, z1) = (x0 + s as f32, z0 + s as f32);
             let y = c.top as f32 - drop;
-            let around = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(di, dj)| at(i + di, j + dj));
-            let steep = |n: &Cell| (c.top - n.top).abs() as f32 / s as f32;
-            // One steep side is just the edge of a ledge, which stays grass; two is a slope.
-            let sides = around.iter().filter(|n| steep(n) >= 0.9).count();
-            let slope = around.iter().map(steep).fold(0.0, f32::max);
             let look = |color: [f32; 3], name: &str, side: bool| (color, palette.tex(name, side));
-            let (top, wall) = match c.kind {
+            let plain = |kind: Kind| match kind {
                 Kind::Water => ((palette.water, 0), (palette.water, 0)),
                 Kind::Block(id) => palette.block(id),
                 Kind::Sand => (look(palette.sand, "sand", false), look(palette.sand, "sand", true)),
                 Kind::Grass => (look(palette.grass, "grass", false), look(palette.dirt, "grass", true)),
                 Kind::Forest => (look(palette.leaves, "leaves", false), look(palette.leaves, "leaves", true)),
                 Kind::Pines => (look(palette.pine, "pine_leaves", false), look(palette.pine, "pine_leaves", true)),
+                Kind::Mountain => unreachable!(),
+            };
+            // Flat ground with no edge anywhere near is one long quad per run, not one per cell.
+            let flat = |i: i32, j: i32| {
+                let c = at(i, j);
+                c.kind != Kind::Mountain && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|&(a, b)| at(i + a, j + b).top == c.top)
+            };
+            if flat(i, j) {
+                if i < merged_to {
+                    continue;
+                }
+                let mut end = i + 1;
+                while end < CELLS && flat(end, j) && at(end, j) == c {
+                    end += 1;
+                }
+                merged_to = end;
+                let (top, _) = plain(c.kind);
+                data.quad(
+                    [Vec3::new(x0, y, z0), Vec3::new(x0, y, z1), Vec3::new((end * s) as f32, y, z1), Vec3::new((end * s) as f32, y, z0)],
+                    Vec3::Y,
+                    tint(top, origin.x + i * s, origin.y + j * s),
+                    top.1,
+                );
+                continue;
+            }
+            let around = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(di, dj)| at(i + di, j + dj));
+            let steep = |n: &Cell| (c.top - n.top).abs() as f32 / s as f32;
+            // One steep side is just the edge of a ledge, which stays grass; two is a slope.
+            let sides = around.iter().filter(|n| steep(n) >= 0.9).count();
+            let slope = around.iter().map(steep).fold(0.0, f32::max);
+            let (top, wall) = match c.kind {
+                Kind::Water | Kind::Block(_) | Kind::Sand | Kind::Grass | Kind::Forest | Kind::Pines => plain(c.kind),
                 Kind::Mountain if g.far_snowy(origin.x + i * s, origin.y + j * s, c.top, slope) => (look(palette.snow, "snow", false), look(palette.stone, "stone", true)),
                 Kind::Mountain if sides >= 2 => (look(palette.stone, "stone", false), look(palette.stone, "stone", true)),
                 Kind::Mountain => (look(palette.grass, "grass", false), look(palette.stone, "stone", true)),
@@ -574,12 +603,14 @@ pub fn stream_horizon(
     }
     let levels = levels_for(HORIZON_REACH[settings.horizon.min(HORIZON_REACH.len() - 1)]);
     let eye = player.feet().xz();
+    // Tiles lying well inside the real chunks are never seen.
+    let hidden = (terrain.view * CHUNK) as f32 * 0.6;
 
     // A little slack, so walking back and forth over a border does not rebuild tiles.
     horizon.tiles.retain(|&(level, tile), slot| {
         let slack = tile_size(level) as f32 * 0.5;
         let (near, far) = span(level, tile, eye);
-        let keep = level < levels && near < outer(level) + slack && far > reach_in(level) - slack;
+        let keep = level < levels && near < outer(level) + slack && far > reach_in(level) - slack && far > hidden;
         if let (false, Slot::Ready(entity)) = (keep, &*slot) {
             commands.entity(*entity).despawn();
         }
@@ -623,7 +654,7 @@ pub fn stream_horizon(
             for x in first.x..=last.x {
                 let tile = IVec2::new(x, z);
                 let (near, far) = span(level, tile, eye);
-                if near < outer(level) && far > reach_in(level) && !horizon.tiles.contains_key(&(level, tile)) {
+                if near < outer(level) && far > reach_in(level) && far > hidden && !horizon.tiles.contains_key(&(level, tile)) {
                     wanted.push((near, level, tile));
                 }
             }
@@ -677,7 +708,7 @@ mod tests {
         for level in 1..LEVELS {
             assert_eq!(inner(level), outer(level - 1));
         }
-        for d in [0.0, 1.0, 127.9, 128.0, 255.9, 256.0, 700.0, 2047.0, 4095.0] {
+        for d in [0.0, 1.0, 95.9, 96.0, 191.9, 192.0, 700.0, 2047.0, 4607.0] {
             let rings = (0..LEVELS).filter(|&l| d >= inner(l) && d < outer(l)).count();
             assert_eq!(rings, 1, "distance {d}");
         }
@@ -686,13 +717,38 @@ mod tests {
     #[test]
     fn reach_picks_the_levels() {
         assert_eq!(levels_for(0.0), 0);
-        assert_eq!(levels_for(256.0), 3);
+        assert_eq!(levels_for(288.0), 3);
         assert_eq!(levels_for(300.0), 3);
-        assert_eq!(levels_for(1024.0), 7);
-        assert_eq!(levels_for(4096.0), LEVELS);
+        assert_eq!(levels_for(1152.0), 7);
+        assert_eq!(levels_for(4608.0), LEVELS);
         // Every setting asks for a whole number of rings.
         for reach in HORIZON_REACH {
             assert!(reach == 0.0 || outer(levels_for(reach) - 1) == reach);
+        }
+    }
+
+    /// `cargo test horizon_cost -- --ignored --nocapture`: triangles for every reach, eye at the origin.
+    #[test]
+    #[ignore]
+    fn horizon_cost() {
+        let g = generator();
+        for reach in HORIZON_REACH.into_iter().skip(1).take(3) {
+            let (mut tris, mut tiles) = (0, 0);
+            for level in 0..levels_for(reach) {
+                let size = tile_size(level);
+                let n = (outer(level) / size as f32).ceil() as i32;
+                for z in -n..n {
+                    for x in -n..n {
+                        let tile = IVec2::new(x, z);
+                        let (near, far) = span(level, tile, Vec2::ZERO);
+                        if near < outer(level) && far > reach_in(level) && far > 77.0 {
+                            tris += build_tile(&g, &FarEdits::default(), level, tile, &palette()).indices.len() / 3;
+                            tiles += 1;
+                        }
+                    }
+                }
+            }
+            println!("reach {reach}: {tiles} tiles, {tris} triangles");
         }
     }
 
@@ -700,10 +756,10 @@ mod tests {
     fn detail_changes_gradually_with_distance() {
         for level in 1..LEVELS {
             let step = cell(level) as f32 / cell(level - 1) as f32;
-            assert!(step > 1.0 && step <= 1.5, "level {level}: {step}");
+            assert!(step > 1.0 && step <= 2.0, "level {level}: {step}");
         }
-        assert_eq!(cell(0), 2, "the first ring is only twice as coarse as real blocks");
-        assert_eq!(cell(LEVELS - 1), 64);
+        assert_eq!(cell(0), 1, "the first ring has the size of real blocks");
+        assert_eq!(cell(LEVELS - 1), 48);
     }
 
     #[test]
@@ -713,7 +769,7 @@ mod tests {
         let counts: Vec<usize> = (0..3).map(|l| build_tile(&g, &FarEdits::default(), l, IVec2::new(2, -3), &palette).positions.len()).collect();
         // Far tiles cover more ground but hold the same number of cells.
         for c in &counts {
-            assert!(*c >= 4 * (CELLS * CELLS) as usize, "{counts:?}");
+            assert!(*c >= 4 * CELLS as usize, "{counts:?}");
             assert!(*c < 400_000, "{counts:?}");
         }
     }
@@ -821,14 +877,14 @@ mod tests {
         let mut far = FarEdits::new(g.foliage_ids(), 0);
         far.chunks = Arc::new(HashMap::from([(pos, (hash_edits(&edits), Arc::new(edits)))]));
         let (x, z) = (pos.x * CHUNK + 3, pos.y * CHUNK + 3);
-        let cell = sample(&g, &far, 0, x - x % 2, z - z % 2);
+        let cell = sample(&g, &far, 0, x, z);
         assert_eq!(cell.kind, Kind::Block(stone));
         assert_eq!(cell.top, 220);
         // Another chunk is untouched.
         let plain = sample(&g, &far, 0, 0, 0);
         assert_eq!(plain.top, sample(&g, &FarEdits::default(), 0, 0, 0).top);
         // A coarse cell holding the tower shows it too.
-        assert_eq!(sample(&g, &far, 4, x.div_euclid(8) * 8, z.div_euclid(8) * 8).top, 220);
+        assert_eq!(sample(&g, &far, 5, x.div_euclid(8) * 8, z.div_euclid(8) * 8).top, 220);
         // Changing the edits changes what the cache returns.
         let tile = IVec2::new(x.div_euclid(tile_size(0)), z.div_euclid(tile_size(0)));
         let (with, without) = (build_tile(&g, &far, 0, tile, &palette()), build_tile(&g, &FarEdits::default(), 0, tile, &palette()));

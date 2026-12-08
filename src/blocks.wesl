@@ -124,7 +124,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let hs = normalize(vec3<f32>(sun.x, 0.0, sun.z) + vec3<f32>(0.0001, 0.0, 0.0));
     let toward = pow(max(dot(hd, hs), 0.0), 4.0) * sun.w;
     let fog = mix(sky.rgb, warm.rgb, toward * 0.8);
-    var haze = clamp((dist - range.x) / (range.y - range.x), 0.0, 1.0);
+    // Fog thickens quickly at first, like real air, and is fully opaque at the end.
+    let t = clamp((dist - range.x) / (range.y - range.x), 0.0, 1.0);
+    var haze = mix(1.0 - exp(-4.0 * pow(t, 1.5)), 1.0, smoothstep(0.85, 1.0, t));
     // Low mist pools near sea level and thickens around sunrise and sunset.
     let low = clamp((96.0 - mesh.world_position.y) / 56.0, 0.0, 1.0);
     let mist = warm.a * low * clamp((dist - 6.0) / 110.0, 0.0, 1.0) * 0.55;
