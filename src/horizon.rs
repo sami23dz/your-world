@@ -28,7 +28,7 @@ use crate::player::Player;
 use crate::settings::{HORIZON_REACH, Settings};
 use crate::sky::SkyDome;
 use crate::stream::Terrain;
-use crate::world::{CHUNK, Chunk, HEIGHT, World};
+use crate::world::{CHUNK, Chunk, HEIGHT, World, chunk_of};
 
 /// Cell sizes in blocks, one per ring, fine to coarse.
 const SIZES: [i32; 11] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
@@ -641,7 +641,8 @@ pub fn stream_horizon(
         }
     }
 
-    if busy >= BUILDING {
+    // The real chunks come first: the horizon starts once they are all loaded and drawn.
+    if busy >= BUILDING || !terrain.settled(chunk_of(player.feet().floor().as_ivec3())) {
         return;
     }
     let mut wanted = Vec::new();

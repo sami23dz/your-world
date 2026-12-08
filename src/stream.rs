@@ -88,6 +88,13 @@ impl Terrain {
         }
     }
 
+    /// Whether every chunk around `center` within the view is loaded and drawn, with no work left.
+    pub fn settled(&self, center: IVec2) -> bool {
+        self.generating.is_empty()
+            && self.meshing.is_empty()
+            && (-self.view..=self.view).all(|z| (-self.view..=self.view).all(|x| self.shown.contains_key(&(center + IVec2::new(x, z)))))
+    }
+
     /// Chunks whose faces or corner shadows a change at `cell` can reach.
     fn touched(cell: IVec3, list: &mut Vec<IVec2>) {
         for offset in [-1, 0, 1].into_iter().flat_map(|x| [-1, 0, 1].map(|z| IVec3::new(x, 0, z))) {
@@ -389,6 +396,22 @@ pub fn auto_quality(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settled_when_every_chunk_in_view_is_drawn() {
+        let mut terrain = Terrain::new(Generator::new(1, &crate::mods::base_mod().unwrap()), 0, Default::default());
+        terrain.view = 1;
+        let center = IVec2::new(5, -2);
+        assert!(!terrain.settled(center));
+        for z in -1..=1 {
+            for x in -1..=1 {
+                terrain.shown.insert(center + IVec2::new(x, z), [Entity::PLACEHOLDER; 4]);
+            }
+        }
+        assert!(terrain.settled(center));
+        terrain.shown.remove(&center);
+        assert!(!terrain.settled(center));
+    }
 
     #[test]
     fn haze_ends_inside_the_loaded_world() {
