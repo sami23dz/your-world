@@ -7,7 +7,7 @@ Each world has a **recipe** (`recipe=` in `world.txt`). It is fixed at creation,
 - **1, classic:** worlds made before December 2026: ocean, plains, forest, mountains.
 - **2, current:** every new world. Grassland, broadleaf forest, pine forest, desert with dunes, snowy mountains up to about 340 blocks, oceans, lakes and rivers. A new world starts by a river with mountains nearby when it can find such a spot.
 
-**Rivers** start at springs in high land and follow the lowest way down a 24-block grid to the sea. In a hollow they pool and cut out through the lowest rim; a drop of 5 or more is a waterfall; they widen downstream and rivers that meet share the rest of the way. Each river is a pure function of its spring, so the order chunks load never changes the land. Paths are cached while the game runs.
+**Rivers** start at springs in high land and follow the lowest way down a 24-block grid to the sea. In a hollow they pool and cut out through the lowest rim; a drop of 5 or more is a waterfall in up to three ragged tiers with a pool under each (water seen from the side is drawn as moving white strands, in `blocks.wesl`); they widen downstream and rivers that meet share the rest of the way. Each river is a pure function of its spring, so the order chunks load never changes the land. Paths are cached while the game runs.
 
 Biomes blend gradually: heights come from smooth weights, while ground cover and tree kind are speckled across a wide band.
 
