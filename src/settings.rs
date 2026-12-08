@@ -28,7 +28,7 @@ pub struct Def {
 }
 
 /// How far the horizon reaches for each option, in blocks. Option 0 is off.
-pub const HORIZON_REACH: [f32; 6] = [0.0, 256.0, 512.0, 1024.0, 2048.0, 4096.0];
+pub const HORIZON_REACH: [f32; 6] = [0.0, 288.0, 576.0, 1152.0, 2304.0, 4608.0];
 
 /// The view distances (chunks) a player can pick; option 0 is Auto.
 pub const VIEW_STEPS: [i32; 13] = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32];
@@ -167,7 +167,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { view: None, shadows: None, horizon: 3, fov: 70.0, sensitivity: 1.0, invert_y: false, layout: HudLayout::default() }
+        Settings { view: None, shadows: None, horizon: 2, fov: 70.0, sensitivity: 1.0, invert_y: false, layout: HudLayout::default() }
     }
 }
 
