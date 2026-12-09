@@ -17,3 +17,5 @@ Wood and leaves use the original painting (broken upright bark, many small leave
 Grass, dirt and stone use a narrow range of tones (about 0.9 to 1.1 of the base colour) with rare specks, so large areas look calm. Raise the tone range and speck rates in `pixel` for a rougher look.
 
 **Water surface.** In `blocks.wesl` (WATER branch) the top face of water gets two-octave ripples (quarter-block steps, moving with `wind.x`), a ripple-tilted normal, a fresnel mix of sky colour into the water (more at a low angle), and a sun glint tinted by `warm` and scaled by daylight. It is a fake reflection: no mirror image, no extra texture or pass, so the cost is a few maths operations per water pixel. Shore foam is not done yet (needs shore info per face).
+
+**Golden hour.** The `sun.w` glow (strongest at sunrise and sunset) also drives the lighting in `blocks.wesl`: the sun term is warmer and stronger (0.38 up to 0.68), the sky ambient shifts toward violet, and haze on the sun side is denser and warmer so far land glows. Day and night are unchanged. `YW_TIME` in screenshots: 0.29 sunrise, 0.5 noon, 0.73 sunset.
