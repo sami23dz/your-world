@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- World map: continents about 6,000 blocks across with plenty of ocean and islands; land rises gently inland and mountain ranges stand inland. Old worlds change too (C3, asked by Sami).
 - Far grass colour fades over biome edges instead of a hard step (C3, asked by Sami).
 - Player character: a blocky hooded wanderer with a flapping scarf and backpack, walk/jump/crouch animation, first-person arm and a View button for third person (C1, asked by Sami).
 - Grass is one block whose colour follows the biome (plains, forest, pines) and fades smoothly over biome edges, near and far (C3, asked by Sami).
