@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Golden hour: the low sun lights land warmer and stronger, shade turns cool violet, and far land toward the sun glows through the haze (C3, asked by Sami).
 - Water surface has gentle moving ripples, a sky reflection that grows toward the horizon, and a sun glint (C3, asked by Sami).
 - Breaking takes time outside Creative: hold Break and cracks grow over the block in ten stages until it breaks; time depends on the block (C1, asked by Sami).
 - Waterfalls fall in tiers with moving white water, and the stone pillars beside them are gone (C3, asked by Sami).

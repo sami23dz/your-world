@@ -162,9 +162,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
     // Sky light from all around, plus the sun by the angle it strikes the face.
-    let ambient = (0.52 + 0.12 * n.y) * vec3<f32>(0.96, 0.99, 1.04) * mix(1.0, occlusion, 0.5);
-    let sun_color = mix(vec3<f32>(1.0, 0.97, 0.9), warm.rgb, sun.w * 0.7);
-    let day_lit = ambient + sun_color * (0.38 * max(dot(n, sun.xyz), 0.0) * shadow);
+    // Golden hour: the low sun is warmer and stronger, the shade turns cool violet.
+    let gold = sun.w;
+    let sky_tint = mix(vec3<f32>(0.96, 0.99, 1.04), vec3<f32>(0.84, 0.84, 1.08), gold * 0.5);
+    let ambient = (0.52 + 0.12 * n.y) * sky_tint * mix(1.0, occlusion, 0.5);
+    let sun_color = mix(vec3<f32>(1.0, 0.97, 0.9), warm.rgb * vec3<f32>(1.1, 1.0, 0.9), gold * 0.85);
+    let day_lit = ambient + sun_color * ((0.38 + 0.3 * gold) * max(dot(n, sun.xyz), 0.0) * shadow);
     // Night makes everything darker and bluer, but never pitch black.
     let lit = mix(vec3<f32>(0.14, 0.18, 0.36), day_lit, range.w);
     color = vec4<f32>(color.rgb * lit, color.a);
@@ -182,7 +185,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let hd = normalize(vec3<f32>(away.x, 0.0, away.z) + vec3<f32>(0.0001, 0.0, 0.0));
     let hs = normalize(vec3<f32>(sun.x, 0.0, sun.z) + vec3<f32>(0.0001, 0.0, 0.0));
     let toward = pow(max(dot(hd, hs), 0.0), 4.0) * sun.w;
-    let fog = mix(sky.rgb, warm.rgb, toward * 0.8);
+    let fog = mix(sky.rgb, warm.rgb, toward * 0.9);
     // Fog thickens quickly at first, like real air, and is fully opaque at the end.
     let t = clamp((dist - range.x) / (range.y - range.x), 0.0, 1.0);
     var haze = mix(1.0 - exp(-4.0 * pow(t, 1.5)), 1.0, smoothstep(0.85, 1.0, t));
@@ -190,5 +193,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let low = clamp((96.0 - mesh.world_position.y) / 56.0, 0.0, 1.0);
     let mist = warm.a * low * clamp((dist - 6.0) / 110.0, 0.0, 1.0) * 0.55;
     haze = 1.0 - (1.0 - haze) * (1.0 - mist);
+    // Light scattered toward the sun: far land on the sun's side glows through the haze.
+    haze = min(haze * (1.0 + 0.35 * toward), 1.0);
     return vec4<f32>(mix(color.rgb, fog, haze), color.a);
 }
