@@ -80,6 +80,13 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let halo = pow(max(sd, 0.0), 48.0) * 0.5 + pow(max(sd, 0.0), 6.0) * 0.16 * (0.4 + sun.w);
     col += (vec3<f32>(1.0, 0.93, 0.78) * disc * 1.6 + warm.rgb * halo) * above;
 
+    // Soft rays fanning out from a low sun.
+    let side = normalize(cross(sun.xyz, vec3<f32>(0.0, 1.0, 0.0)) + vec3<f32>(0.0001, 0.0, 0.0));
+    let ang = atan2(dot(dir, cross(sun.xyz, side)), dot(dir, side));
+    let fan = 0.5 + 0.5 * sin(ang * 9.0 + sin(ang * 23.0) * 1.5 + globals.time * 0.05);
+    let rays = pow(max(sd, 0.0), 14.0) * (0.35 + 0.65 * fan) * sun.w * 0.2;
+    col += warm.rgb * rays * above;
+
     // Moon opposite the sun.
     let md = dot(dir, -sun.xyz);
     let moon = smoothstep(0.9994, 0.99968, md);

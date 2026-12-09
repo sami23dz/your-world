@@ -190,8 +190,11 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let t = clamp((dist - range.x) / (range.y - range.x), 0.0, 1.0);
     var haze = mix(1.0 - exp(-4.0 * pow(t, 1.5)), 1.0, smoothstep(0.85, 1.0, t));
     // Low mist pools near sea level and thickens around sunrise and sunset.
-    let low = clamp((96.0 - mesh.world_position.y) / 56.0, 0.0, 1.0);
-    let mist = warm.a * low * clamp((dist - 6.0) / 110.0, 0.0, 1.0) * 0.55;
+    // Valley mist: a layer over low land, drifting in slow patches.
+    let low = 1.0 - smoothstep(60.0, 125.0, mesh.world_position.y);
+    let wp = mesh.world_position.xz;
+    let drift = 0.6 + 0.4 * sin(wp.x * 0.013 + wind.x * 0.03) * sin(wp.y * 0.017 - wind.x * 0.02 + wp.x * 0.004);
+    let mist = warm.a * low * drift * clamp((dist - 6.0) / 110.0, 0.0, 1.0) * 0.7;
     haze = 1.0 - (1.0 - haze) * (1.0 - mist);
     // Light scattered toward the sun: far land on the sun's side glows through the haze.
     haze = min(haze * (1.0 + 0.35 * toward), 1.0);
