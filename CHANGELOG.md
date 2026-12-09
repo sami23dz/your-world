@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Breaking takes time outside Creative: hold Break and cracks grow over the block in ten stages until it breaks; time depends on the block (C1, asked by Sami).
 - Waterfalls fall in tiers with moving white water, and the stone pillars beside them are gone (C3, asked by Sami).
 - Command system: a "/" button (or the / key) opens a command line; /help /pos /tp /kill /time /setblock /fill /clone /seed /say /fly /speed /locate (C2, asked by Sami).
 - Rivers run downhill from the mountains to the sea, with waterfalls and pools; worlds on the new land change to match (C3, asked by Sami).

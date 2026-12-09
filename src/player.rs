@@ -165,6 +165,8 @@ pub fn load_world(
     }
     let capture = capture_view(&generator);
     commands.insert_resource(Rules(Arc::new(registry.clone())));
+    commands.insert_resource(crate::breaking::GameMode(info.mode));
+    commands.insert_resource(crate::breaking::Cracking::default());
 
     let atlas = images.add(render::atlas(&registry.blocks));
     commands.insert_resource(Atlas(atlas));
@@ -347,6 +349,8 @@ pub fn edit_blocks(
     intent: Res<Intent>,
     mut terrain: ResMut<Terrain>,
     rules: Res<Rules>,
+    mode: Res<crate::breaking::GameMode>,
+    mut cracking: ResMut<crate::breaking::Cracking>,
     player: Single<(&mut Player, &Transform)>,
     mut gizmos: Gizmos,
 ) {
@@ -358,8 +362,30 @@ pub fn edit_blocks(
             Color::srgb(0.1, 0.08, 0.14),
         );
     }
+    // Outside Creative, breaking takes the block's time and cracks grow while Break is held.
+    if !mode.instant() {
+        match target.filter(|_| intent.held[Action::Break as usize]) {
+            Some((hit, _)) => {
+                if cracking.cell != Some(hit) {
+                    cracking.cell = Some(hit);
+                    cracking.time = 0.0;
+                }
+                cracking.time += time.delta_secs();
+                let id = terrain.world.get(hit);
+                let name = (id as usize).checked_sub(1).and_then(|i| rules.0.blocks.get(i)).map_or("", |b| b.name.as_str());
+                if cracking.time >= crate::breaking::seconds(name) {
+                    cracking.reset();
+                    apply(&mut terrain, &rules, Action::Break, hit, 0);
+                }
+            }
+            None => cracking.reset(),
+        }
+    }
     for (slot, action) in [Action::Break, Action::Place].into_iter().enumerate() {
         player.cooldown[slot] -= time.delta_secs();
+        if action == Action::Break && !mode.instant() {
+            continue;
+        }
         let i = action as usize;
         let go = intent.pressed[i] || (intent.held[i] && player.cooldown[slot] <= 0.0);
         let Some((hit, front)) = target.filter(|_| go) else { continue };
@@ -375,18 +401,22 @@ pub fn edit_blocks(
         if id != 0 && World::overlaps_player(cell, player.feet, player.height) {
             continue;
         }
-        // Mods can forbid the action, and can ask for blocks of their own to change.
-        let reply = match action {
-            Action::Break => rules.0.on_break(cell, terrain.world.get(cell)),
-            _ => rules.0.on_place(cell, id),
-        };
-        if !reply.cancel {
-            terrain.edit(cell, id);
-        }
-        for (cell, id) in reply.changes {
-            terrain.edit(cell, id);
-        }
+        apply(&mut terrain, &rules, action, cell, id);
         break;
+    }
+}
+
+/// Breaks or places a block. Mods can forbid it, and can ask for blocks of their own to change.
+fn apply(terrain: &mut Terrain, rules: &Rules, action: Action, cell: IVec3, id: u8) {
+    let reply = match action {
+        Action::Break => rules.0.on_break(cell, terrain.world.get(cell)),
+        _ => rules.0.on_place(cell, id),
+    };
+    if !reply.cancel {
+        terrain.edit(cell, id);
+    }
+    for (cell, id) in reply.changes {
+        terrain.edit(cell, id);
     }
 }
 
