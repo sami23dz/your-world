@@ -15,6 +15,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 | `lighting.rs`, `prepass.wesl` | Sun light, shadow quality, screen-space AO (switched off, `SSAO_READY`). |
 | `particles.rs`, `particles.wesl` | Pollen and fireflies. |
 | `water.rs` | Flowing water. |
+| `commands.rs`, `console.rs` | Typed commands (`/tp`, `/time`, `/fill`, ...) and the command line. See `systems/commands.md`. |
 | `cave_light.rs` | Soft glow around the player underground. See `systems/cave-light.md`. |
 | `player.rs`, `controls.rs` | The player, touch controls, keyboard, HUD. |
 | `menu.rs`, `settings.rs`, `settings_ui.rs` | Main menu, settings and their screens. |

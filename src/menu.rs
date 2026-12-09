@@ -66,6 +66,8 @@ pub enum Screen {
     /// Moving and resizing the touch controls, over the live flyover.
     EditHud,
     Playing,
+    /// The command line is open over the live game: the world keeps running, the player stands still.
+    Console,
 }
 
 pub fn playing(screen: Res<Screen>) -> bool {
@@ -73,12 +75,12 @@ pub fn playing(screen: Res<Screen>) -> bool {
 }
 
 pub fn in_menu(screen: Res<Screen>) -> bool {
-    *screen != Screen::Playing
+    !matches!(*screen, Screen::Playing | Screen::Console)
 }
 
 /// The on-screen controls are shown while playing and while being edited.
 pub fn hud_visible(screen: Res<Screen>) -> bool {
-    matches!(*screen, Screen::Playing | Screen::EditHud)
+    matches!(*screen, Screen::Playing | Screen::EditHud | Screen::Console)
 }
 
 /// Where the menu's flight circles: where the player was left.
@@ -215,13 +217,13 @@ pub fn show(
         Screen::EditHud => settings_ui::spawn_editor(&mut commands, &theme),
         Screen::Worlds => worlds_ui::spawn_list(&mut commands, &theme, &worlds),
         Screen::NewWorld | Screen::EditWorld => worlds_ui::spawn_form(&mut commands, &theme, &worlds),
-        Screen::Playing => {}
+        Screen::Playing | Screen::Console => {}
     }
 }
 
 /// The HUD only shows while playing or being edited.
 pub fn sync_hud(screen: Res<Screen>, mut hud: Query<&mut Visibility, With<crate::controls::Hud>>) {
-    let want = if matches!(*screen, Screen::Playing | Screen::EditHud) { Visibility::Inherited } else { Visibility::Hidden };
+    let want = if matches!(*screen, Screen::Playing | Screen::EditHud | Screen::Console) { Visibility::Inherited } else { Visibility::Hidden };
     for mut visibility in &mut hud {
         visibility.set_if_neq(want);
     }

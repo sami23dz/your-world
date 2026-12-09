@@ -11,31 +11,24 @@ impl Generator {
         (fbm(self.salt(101), x / 1700.0, z / 1700.0, 3), fbm(self.salt(102), x / 1200.0, z / 1200.0, 3))
     }
 
-    /// How far this is from the middle of a river, in blocks.
-    fn river_distance(&self, x: f32, z: f32) -> f32 {
-        let n = |x: f32, z: f32| fbm(self.salt(103), x / 620.0, z / 620.0, 3);
-        let here = n(x, z);
-        let (gx, gz) = ((n(x + 8.0, z) - here) / 8.0, (n(x, z + 8.0) - here) / 8.0);
-        here.abs() / (gx * gx + gz * gz).sqrt().max(0.0004)
+    fn warp(&self, fx: f32, fz: f32) -> (f32, f32) {
+        (
+            fx + fbm(self.salt(104), fx / 240.0, fz / 240.0, 3) * 70.0,
+            fz + fbm(self.salt(105), fx / 240.0, fz / 240.0, 3) * 70.0,
+        )
     }
 
-    pub(super) fn land_column(&self, x: i32, z: i32) -> Column {
-        let (fx, fz) = (x as f32, z as f32);
-        let wx = fx + fbm(self.salt(104), fx / 240.0, fz / 240.0, 3) * 70.0;
-        let wz = fz + fbm(self.salt(105), fx / 240.0, fz / 240.0, 3) * 70.0;
+    /// The broad shape of the land before water cuts it: height, how mountainous it is,
+    /// and how much of it is above the continental shelf.
+    fn shape(&self, wx: f32, wz: f32, dunes: f32, detail: f32) -> (f32, f32, f32) {
         let sea = self.sea as f32;
-        let (temp, moist) = self.climate(wx, wz);
-
         let continent = fbm(self.salt(106), wx / 1600.0, wz / 1600.0, 4) + 0.3;
         let rolling = fbm(self.salt(107), wx / 170.0, wz / 170.0, 4);
         let hilly = smooth(-0.1, 0.45, fbm(self.salt(108), wx / 450.0, wz / 450.0, 2));
         let mut h = sea + 5.0 + rolling * 4.0 + hilly * (rolling + 0.35).max(0.0) * self.hills * 1.5;
         h -= smooth(0.36, 0.55, fbm(self.salt(109), wx / 130.0, wz / 130.0, 3)) * (1.0 - hilly) * 13.0;
 
-        let distance = self.river_distance(wx, wz);
-        let width = 9.0 + noise2(self.salt(110), wx / 300.0, wz / 300.0) * 4.0;
-
-        // Mountains: sharp ridges that fall away into the river valleys.
+        // Mountains: sharp ridges.
         let range = smooth(0.0, 0.38, fbm(self.salt(111), wx / 900.0, wz / 900.0, 3));
         if range > 0.0 {
             let ridge = (1.0 - fbm(self.salt(112), wx / 260.0, wz / 260.0, 4).abs() * 2.4).max(0.0);
@@ -43,38 +36,45 @@ impl Generator {
             let step = 24.0;
             let walled = (rise / step).floor() * step + smooth(0.7, 0.86, (rise / step).fract()) * step;
             rise += (walled - rise) * smooth(0.05, 0.4, noise2(self.salt(113), wx / 160.0, wz / 160.0));
-            rise += fbm(self.salt(114), fx / 23.0, fz / 23.0, 3) * 6.0 * range;
-            h += rise * smooth(width, width + 70.0 + range * 190.0, distance);
+            h += rise + detail * 6.0 * range;
         }
-
-        // Dunes grow in as the desert does.
-        let dry = smooth(0.04, 0.2, temp) * smooth(0.06, -0.12, moist);
         let wave = 1.0 - noise2(self.salt(115), wx / 24.0, wz / 75.0).abs();
-        h += dry * (1.0 - range) * wave * wave * 8.0;
-
-        // The river: a bed below sea level and banks easing up from it.
-        if distance < width {
-            let deep = 1.0 - (distance / width).powi(2);
-            h = h.min(sea - 1.0 - deep * 4.0);
-        } else if h > sea + 1.0 {
-            h = sea + 1.0 + (h - sea - 1.0) * smooth(width, width + 55.0, distance);
-        }
+        h += dunes * (1.0 - range) * wave * wave * 8.0;
 
         let shore = smooth(-0.22, 0.05, continent);
         let floor = sea - 24.0 + rolling * 6.0;
-        h = floor + (h - floor) * shore;
-        let height = (h.round() as i32).clamp(4, HEIGHT - 40);
+        (floor + (h - floor) * shore, range, shore)
+    }
+
+    /// The broad height at a block, which rivers follow downhill.
+    pub(super) fn ground(&self, x: f32, z: f32) -> f32 {
+        let (wx, wz) = self.warp(x, z);
+        self.shape(wx, wz, 0.0, 0.0).0
+    }
+
+    pub(super) fn land_column(&self, x: i32, z: i32) -> Column {
+        let (fx, fz) = (x as f32, z as f32);
+        let (wx, wz) = self.warp(fx, fz);
+        let (temp, moist) = self.climate(wx, wz);
+        // Dunes grow in as the desert does.
+        let dunes = smooth(0.04, 0.2, temp) * smooth(0.06, -0.12, moist);
+        let (h, range, shore) = self.shape(wx, wz, dunes, fbm(self.salt(114), fx / 23.0, fz / 23.0, 3));
+        let river = self.river(x, z, h);
+        let height = (river.height.round() as i32).clamp(4, HEIGHT - 40);
+        let water = river.level.unwrap_or(self.sea - 1).max(self.sea - 1);
 
         // Ragged edges: biomes interleave over a wide band instead of meeting on a line.
         let speckle = |salt: u64| {
             fbm(self.salt(salt), fx / 40.0, fz / 40.0, 2) * 0.08 + (unit(self.salt(salt + 1), x, 0, z) - 0.5) * 0.06
         };
         let (t, m) = (temp + speckle(116), moist + speckle(118));
-        let biome = if height < self.sea {
-            if distance < width + 2.0 && shore > 0.9 { Biome::River } else { Biome::Ocean }
+        let biome = if river.wet && height < water && (height >= self.sea || shore > 0.9) {
+            Biome::River
+        } else if height < self.sea {
+            Biome::Ocean
         } else if range > 0.3 && height > self.sea + 45 {
             Biome::Mountains
-        } else if t > 0.1 && m < 0.0 && distance > width + 16.0 + speckle(120) * 120.0 {
+        } else if t > 0.1 && m < 0.0 && river.away > 16.0 + speckle(120) * 120.0 {
             Biome::Desert
         } else if t < -0.05 && m > -0.2 {
             Biome::Pines
@@ -83,7 +83,7 @@ impl Generator {
         } else {
             Biome::Plains
         };
-        Column { height, biome, water: self.sea - 1 }
+        Column { height, biome, water }
     }
 
     /// Where snow starts, lower in cold places.
@@ -104,7 +104,7 @@ impl Generator {
                 continue;
             }
             plain = plain.or(Some((x, z)));
-            let river = self.river_distance(x as f32, z as f32) < 70.0;
+            let river = self.river(x, z, self.ground(x as f32, z as f32)).away < 60.0;
             let peaks = river
                 && (0..12).any(|k| {
                     let a = k as f32 / 12.0 * std::f32::consts::TAU;

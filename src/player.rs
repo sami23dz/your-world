@@ -40,6 +40,8 @@ pub struct Player {
     grounded: bool,
     since_jump_tap: f32,
     cooldown: [f32; 2],
+    /// Set by the `/speed` command; `None` is normal speed.
+    speed: Option<f32>,
 }
 
 /// The world to load next, and whether to start playing it at once. Set at startup (the
@@ -308,6 +310,7 @@ pub fn move_player(
     }
 
     let speed = if player.flying { 14.0 } else if swimming { 2.8 } else if player.height < STAND_HEIGHT { 2.0 } else { 4.5 };
+    let speed = speed * player.speed.unwrap_or(1.0);
     let turn = Quat::from_rotation_y(player.yaw);
     let walk = turn * Vec3::new(intent.movement.x, 0.0, -intent.movement.y) * speed;
 
@@ -442,6 +445,7 @@ impl Player {
         self.grounded = false;
         self.since_jump_tap = 1.0;
         self.cooldown = [0.0; 2];
+        self.speed = None;
     }
 
     /// Holds the player in the air while the menu camera flies, so the world keeps loading around it.
@@ -457,5 +461,28 @@ impl Player {
 
     pub fn feet(&self) -> Vec3 {
         self.feet
+    }
+
+    pub fn flying(&self) -> bool {
+        self.flying
+    }
+
+    pub fn set_flying(&mut self, on: bool) {
+        self.flying = on;
+        self.fall = 0.0;
+    }
+
+    pub fn speed_scale(&self) -> Option<f32> {
+        self.speed
+    }
+
+    pub fn set_speed_scale(&mut self, scale: Option<f32>) {
+        self.speed = scale;
+    }
+
+    /// Moves the player at once. The world holds them still until the ground there has loaded.
+    pub fn teleport(&mut self, feet: Vec3) {
+        self.feet = feet;
+        self.fall = 0.0;
     }
 }

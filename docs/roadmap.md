@@ -27,5 +27,6 @@ Suggested by workers, not decided by Sami:
 
 - Horizon: an Auto mode by frame rate, a smooth blend between rings, showing player edits.
 - A pause menu with a way back to the menu and settings in game (today a world can only be left by restarting the app); a hotbar and inventory (the 9 slots are empty).
+- Commands, next parts (see `systems/commands.md`): mods adding commands and command files (`/run`), then effect commands (`/particle`, `/fog`, `/sky`, `/fov`).
 - A mod hook for `Theme` (looks only, never settings logic).
 - Water shader; wind in the vertex shader; light that spreads from cave mouths.

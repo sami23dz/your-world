@@ -24,6 +24,24 @@ import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_text
 // x time for the leaves in the wind
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> wind: vec4<f32>;
 
+@if(WATER)
+fn speck(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+}
+
+// Smooth noise, 0..1.
+@if(WATER)
+fn grain(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(speck(i), speck(i + vec2<f32>(1.0, 0.0)), u.x),
+        mix(speck(i + vec2<f32>(0.0, 1.0)), speck(i + vec2<f32>(1.0, 1.0)), u.x),
+        u.y
+    );
+}
+
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let away = mesh.world_position.xyz - view.world_position;
@@ -72,11 +90,23 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             color = textureSampleGrad(layers, layers_sampler, fract(t), (code & 511u) - 1u, dpdx(t), dpdy(t));
         }
     }
-    let albedo = color.rgb;
-    color = color * mesh.color;
     // The face direction, found from the screen, always turned toward the viewer.
     let flat_normal = normalize(cross(dpdx(mesh.world_position.xyz), dpdy(mesh.world_position.xyz)));
     let n = faceForward(flat_normal, away, flat_normal);
+    // Water seen from the side is falling: white strands pour down it.
+    @if(WATER) {
+        if abs(n.y) < 0.5 {
+            // In steps of an eighth of a block, to match the pixel textures.
+            let q = floor(mesh.world_position.xyz * 8.0) / 8.0;
+            let across = select(q.x, q.z, abs(n.x) > 0.5);
+            let wide = grain(vec2<f32>(across * 1.3, q.y * 0.16 + wind.x * 1.3));
+            let fine = grain(vec2<f32>(across * 3.7 + 9.0, q.y * 0.55 + wind.x * 4.0));
+            let foam = smoothstep(0.42, 0.85, wide * 0.65 + fine * 0.55);
+            color = mix(color, vec4<f32>(0.82, 0.92, 1.0, 0.95), foam);
+        }
+    }
+    let albedo = color.rgb;
+    color = color * mesh.color;
     // Real sun shadows, when the quality level has them on.
     var shadow = 1.0;
     @if(!HORIZON) {
