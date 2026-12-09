@@ -434,6 +434,22 @@ pub fn run_mods(time: Res<Time>, mut wait: Local<f32>, rules: Res<Rules>, mut te
 }
 
 impl Player {
+    pub fn yaw(&self) -> f32 {
+        self.yaw
+    }
+
+    pub fn pitch(&self) -> f32 {
+        self.pitch
+    }
+
+    pub fn height(&self) -> f32 {
+        self.height
+    }
+
+    pub fn grounded(&self) -> bool {
+        self.grounded
+    }
+
     /// Puts the player back where a save left them.
     pub fn restore(&mut self, state: save::PlayerState) {
         self.feet = state.feet;

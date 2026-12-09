@@ -14,6 +14,8 @@ pub enum Action {
     Place,
     Jump,
     Crouch,
+    /// Flips between first and third person.
+    View,
 }
 
 /// What the player wants to do this frame.
@@ -22,8 +24,8 @@ pub struct Intent {
     /// x = right, y = forward.
     pub movement: Vec2,
     pub look: Vec2,
-    pub held: [bool; 4],
-    pub pressed: [bool; 4],
+    pub held: [bool; 5],
+    pub pressed: [bool; 5],
     pub selected: usize,
 }
 
@@ -57,7 +59,7 @@ fn piece_of(action: Action) -> usize {
 #[derive(Resource, Default, PartialEq, Clone, Copy)]
 pub struct Editing(pub Option<usize>);
 
-const ACTIONS: [Action; 4] = [Action::Break, Action::Place, Action::Jump, Action::Crouch];
+const ACTIONS: [Action; 5] = [Action::Break, Action::Place, Action::Jump, Action::Crouch, Action::View];
 const SLOT: f32 = 44.0;
 
 fn slot_at(point: Vec2, screen: Vec2, count: usize) -> Option<usize> {
@@ -101,8 +103,8 @@ pub fn read_input(
     let was_held = intent.held;
     intent.movement = Vec2::ZERO;
     intent.look = Vec2::ZERO;
-    intent.held = [false; 4];
-    let mut tapped = [false; 4];
+    intent.held = [false; 5];
+    let mut tapped = [false; 5];
 
     for touch in touches.iter_just_pressed() {
         fingers.0.retain(|(id, _)| *id != touch.id());
@@ -146,7 +148,7 @@ pub fn read_input(
     if mouse.pressed(MouseButton::Right) {
         intent.look += motion.delta * look * 0.5;
     }
-    for (action, key) in ACTIONS.into_iter().zip([KeyCode::KeyQ, KeyCode::KeyE, KeyCode::Space, KeyCode::ShiftLeft]) {
+    for (action, key) in ACTIONS.into_iter().zip([KeyCode::KeyQ, KeyCode::KeyE, KeyCode::Space, KeyCode::ShiftLeft, KeyCode::KeyV]) {
         intent.held[action as usize] |= keys.pressed(key);
         tapped[action as usize] |= keys.just_pressed(key);
     }
@@ -166,7 +168,7 @@ pub fn read_input(
             intent.selected = index;
         }
     }
-    for i in 0..4 {
+    for i in 0..5 {
         // A very quick tap still counts, even if released within one frame.
         intent.pressed[i] = tapped[i] || (intent.held[i] && !was_held[i]);
     }

@@ -85,11 +85,11 @@ pub const DEFS: [Def; 6] = [
     },
 ];
 
-/// The movable touch controls: the stick and the four buttons.
-pub const PIECES: usize = 5;
-pub const PIECE_NAMES: [&str; PIECES] = ["Stick", "Break", "Place", "Jump", "Crouch"];
+/// The movable touch controls: the stick and the five buttons.
+pub const PIECES: usize = 6;
+pub const PIECE_NAMES: [&str; PIECES] = ["Stick", "Break", "Place", "Jump", "Crouch", "View"];
 /// Radius of each piece at normal size.
-const BASE_RADIUS: [f32; PIECES] = [62.0, 34.0, 34.0, 36.0, 30.0];
+const BASE_RADIUS: [f32; PIECES] = [62.0, 34.0, 34.0, 36.0, 30.0, 26.0];
 pub const MIN_SCALE: f32 = 0.6;
 pub const MAX_SCALE: f32 = 1.8;
 /// Controls stay below this line while being moved, which keeps the editor's own panel clear.
@@ -111,7 +111,7 @@ pub struct HudLayout {
 impl Default for HudLayout {
     fn default() -> Self {
         let item = |x: f32, y: f32| Item { offset: Vec2::new(x, y), scale: 1.0 };
-        HudLayout { items: [item(125.0, 112.0), item(166.0, 146.0), item(80.0, 184.0), item(78.0, 92.0), item(164.0, 56.0)] }
+        HudLayout { items: [item(125.0, 112.0), item(166.0, 146.0), item(80.0, 184.0), item(78.0, 92.0), item(164.0, 56.0), item(60.0, 268.0)] }
     }
 }
 
