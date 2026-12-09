@@ -208,7 +208,7 @@ fn sample(g: &Generator, edits: &FarEdits, level: usize, x: i32, z: i32) -> Cell
         Biome::Forest if s > 8 => (Kind::Forest, 9),
         _ => (Kind::Grass, 0),
     };
-    let hue = if kind == Kind::Grass { Generator::grass_tint(c.biome) } else { [1.0; 3] };
+    let hue = Generator::grass_tint(c.biome);
     Cell { top: height + 1 + canopy, kind, hue }
 }
 
@@ -376,6 +376,18 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
         .collect();
     let at = |i: i32, j: i32| cells[((j + 1) * side + i + 1) as usize];
     let drop = sink(level);
+    // Grass colour fades over biome edges: each cell averages the land around it.
+    let hue_at = |i: i32, j: i32| {
+        let (mut sum, mut n) = ([0.0; 3], 0.0);
+        for (a, b) in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))) {
+            let near = at(i + a, j + b);
+            if matches!(near.kind, Kind::Grass | Kind::Forest | Kind::Pines | Kind::Mountain) {
+                (0..3).for_each(|k| sum[k] += near.hue[k]);
+                n += 1.0;
+            }
+        }
+        if n == 0.0 { [1.0; 3] } else { sum.map(|v| v / n) }
+    };
     let vary = |color: [f32; 3], x: i32, z: i32| {
         let v = 0.9 + 0.2 * unit(g.seed, x, level as i32 + 77, z);
         [color[0] * v, color[1] * v, color[2] * v]
@@ -410,7 +422,7 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                     continue;
                 }
                 let mut end = i + 1;
-                while end < CELLS && flat(end, j) && at(end, j) == c {
+                while end < CELLS && flat(end, j) && at(end, j) == c && hue_at(end, j) == hue_at(i, j) {
                     end += 1;
                 }
                 merged_to = end;
@@ -418,7 +430,7 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 data.quad(
                     [Vec3::new(x0, y, z0), Vec3::new(x0, y, z1), Vec3::new((end * s) as f32, y, z1), Vec3::new((end * s) as f32, y, z0)],
                     Vec3::Y,
-                    mul(tint(top, origin.x + i * s, origin.y + j * s), c.hue),
+                    mul(tint(top, origin.x + i * s, origin.y + j * s), hue_at(i, j)),
                     top.1,
                 );
                 continue;
@@ -443,7 +455,7 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
             data.quad(
                 [Vec3::new(x0, y, z0), Vec3::new(x0, y, z1), Vec3::new(x1, y, z1), Vec3::new(x1, y, z0)],
                 Vec3::Y,
-                mul(tint(top, wx, wz), c.hue),
+                mul(tint(top, wx, wz), hue_at(i, j)),
                 top.1,
             );
             let cap = match c.kind {

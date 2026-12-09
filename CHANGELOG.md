@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Far grass colour fades over biome edges instead of a hard step (C3, asked by Sami).
 - Grass is one block whose colour follows the biome (plains, forest, pines) and fades smoothly over biome edges, near and far (C3, asked by Sami).
 - Valley mist drifts in patches over low land at dawn and dusk, and soft light rays fan out from a low sun (C3, asked by Sami).
 - Golden hour: the low sun lights land warmer and stronger, shade turns cool violet, and far land toward the sun glows through the haze (C3, asked by Sami).
