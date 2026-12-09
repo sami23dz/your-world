@@ -132,7 +132,16 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
     let albedo = color.rgb;
-    color = color * mesh.color;
+    // Grass faces carry their shade in uv_b.y (plus one) and a place tint in the vertex color;
+    // only the green parts take the tint, so the dirt under the turf keeps its own color.
+    var vertex = mesh.color.rgb;
+    @if(!HORIZON) {
+        if mesh.uv_b.y > 0.5 {
+            let green = clamp((albedo.g - max(albedo.r, albedo.b)) * 6.0, 0.0, 1.0);
+            vertex = mix(vec3<f32>(mesh.uv_b.y - 1.0), vertex, green);
+        }
+    }
+    color = color * vec4<f32>(vertex, mesh.color.a);
     // Real sun shadows, when the quality level has them on.
     var shadow = 1.0;
     @if(!HORIZON) {

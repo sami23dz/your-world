@@ -360,7 +360,7 @@ mod tests {
     fn base_mod_registers_blocks_and_settings() {
         let r = base_mod().unwrap();
         let names: Vec<_> = r.blocks.iter().map(|b| b.name.as_str()).collect();
-        assert_eq!(names, ["grass", "dirt", "stone", "wood", "leaves", "sand", "water", "snow", "pine_leaves", "pine_grass"]);
+        assert_eq!(names, ["grass", "dirt", "stone", "wood", "leaves", "sand", "water", "snow", "pine_leaves"]);
         assert_eq!(r.setting("sea_level", 0.0), 64.0);
         assert_eq!(r.setting("cave_size", 0.0), 1.0);
         assert_eq!(r.setting("day_length", 0.0), 600.0);
@@ -404,7 +404,7 @@ mod tests {
         let mut r = base_mod().unwrap();
         r.load("test", TEST_MOD.as_bytes()).unwrap();
         let ruby = r.id("ruby");
-        assert_eq!(ruby, 11);
+        assert_eq!(ruby, 10);
 
         let mut chunk = Chunk::empty();
         r.generate(1, IVec2::new(0, 0), &mut chunk);
