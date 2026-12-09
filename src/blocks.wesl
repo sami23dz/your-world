@@ -92,7 +92,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     }
     // The face direction, found from the screen, always turned toward the viewer.
     let flat_normal = normalize(cross(dpdx(mesh.world_position.xyz), dpdy(mesh.world_position.xyz)));
-    let n = faceForward(flat_normal, away, flat_normal);
+    var n = faceForward(flat_normal, away, flat_normal);
+    var glint = vec3<f32>(0.0);
+    var mirror = 0.0;
+    var sheen = vec3<f32>(0.0);
     // Water seen from the side is falling: white strands pour down it.
     @if(WATER) {
         if abs(n.y) < 0.5 {
@@ -103,6 +106,29 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let fine = grain(vec2<f32>(across * 3.7 + 9.0, q.y * 0.55 + wind.x * 4.0));
             let foam = smoothstep(0.42, 0.85, wide * 0.65 + fine * 0.55);
             color = mix(color, vec4<f32>(0.82, 0.92, 1.0, 0.95), foam);
+        } else if n.y > 0.5 {
+            // The surface: small ripples tilt the normal, in quarter-block steps like the textures.
+            let q = floor(mesh.world_position.xz * 4.0) / 4.0;
+            let t = wind.x * 0.7;
+            let h = grain(q * 0.45 + vec2<f32>(t * 0.6, t * 0.3)) + 0.5 * grain(q * 1.1 - vec2<f32>(t * 0.9, -t * 0.5));
+            let hx = grain((q + vec2<f32>(0.25, 0.0)) * 0.45 + vec2<f32>(t * 0.6, t * 0.3))
+                + 0.5 * grain((q + vec2<f32>(0.25, 0.0)) * 1.1 - vec2<f32>(t * 0.9, -t * 0.5));
+            let hz = grain((q + vec2<f32>(0.0, 0.25)) * 0.45 + vec2<f32>(t * 0.6, t * 0.3))
+                + 0.5 * grain((q + vec2<f32>(0.0, 0.25)) * 1.1 - vec2<f32>(t * 0.9, -t * 0.5));
+            n = normalize(vec3<f32>((h - hx) * 0.9, 1.0, (h - hz) * 0.9));
+            let view_dir = normalize(away);
+            // Seen low, water is a mirror of the sky; seen from above, you look into it.
+            let fres = pow(1.0 - clamp(dot(n, -view_dir), 0.0, 1.0), 3.0);
+            let r = reflect(view_dir, n);
+            let high = clamp(r.y, 0.0, 1.0);
+            let zenith = vec3<f32>(0.32, 0.52, 0.88);
+            sheen = mix(sky.rgb, zenith * (0.35 + 0.65 * range.w), sqrt(high));
+            mirror = clamp(0.12 + fres * 0.85, 0.0, 0.9);
+            // The sun's glint: a hard bright dot where the ripples face it.
+            let spark = pow(max(dot(r, sun.xyz), 0.0), 220.0) + 0.25 * pow(max(dot(r, sun.xyz), 0.0), 24.0);
+            glint = mix(vec3<f32>(1.0, 0.97, 0.88), warm.rgb, sun.w * 0.6) * spark * range.w * 1.6;
+            // Deeper looking, darker and bluer; the ripples vary the color a little.
+            color = vec4<f32>(color.rgb * (0.86 + 0.14 * h), mix(color.a, 0.95, fres));
         }
     }
     let albedo = color.rgb;
@@ -142,6 +168,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Night makes everything darker and bluer, but never pitch black.
     let lit = mix(vec3<f32>(0.14, 0.18, 0.36), day_lit, range.w);
     color = vec4<f32>(color.rgb * lit, color.a);
+    @if(WATER) {
+        color = vec4<f32>(mix(color.rgb, sheen, mirror) + glint, max(color.a, mirror));
+    }
     // Soft warm light around the player underground: near walls are readable, far ones fade to dark.
     // It is added on the plain texture colour, so the deep baked darkness does not swallow it.
     let near = 1.0 - smoothstep(0.0, lamp.y, length(away));
