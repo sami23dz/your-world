@@ -54,7 +54,6 @@ pub struct Generator {
     pub seed: u64,
     recipe: u32,
     pine_leaves: u8,
-    pine_grass: u8,
     grass: u8,
     dirt: u8,
     stone: u8,
@@ -122,7 +121,6 @@ impl Generator {
             seed,
             recipe: CLASSIC,
             pine_leaves: mods.id("pine_leaves"),
-            pine_grass: Some(mods.id("pine_grass")).filter(|&id| id != 0).unwrap_or(mods.id("grass")),
             grass: mods.id("grass"),
             dirt: mods.id("dirt"),
             stone: mods.id("stone"),
@@ -277,6 +275,34 @@ impl Generator {
         })
     }
 
+    /// How much a biome shifts the colour of grass from plains grass, in linear light.
+    pub fn grass_tint(biome: Biome) -> [f32; 3] {
+        let ratio: [f32; 3] = match biome {
+            Biome::Forest => [0.69, 0.87, 0.92],
+            Biome::Pines => [0.64, 0.79, 1.24],
+            _ => [1.0; 3],
+        };
+        ratio.map(|c| c.powf(2.2))
+    }
+
+    /// Grass tint at the 3x3 nodes, 8 blocks apart, that cover one chunk. Each node blends the
+    /// biomes around it, so the colour fades over biome edges; the same node gives the same
+    /// value from every chunk that shares it.
+    pub fn tint_nodes(&self, pos: IVec2) -> [[[f32; 3]; 3]; 3] {
+        const REACH: i32 = 16;
+        std::array::from_fn(|iz| {
+            std::array::from_fn(|ix| {
+                let (x, z) = (pos.x * CHUNK + ix as i32 * 8, pos.y * CHUNK + iz as i32 * 8);
+                let mut sum = [0.0; 3];
+                for (dx, dz) in [(0, 0), (-REACH, 0), (REACH, 0), (0, -REACH), (0, REACH)] {
+                    let t = Self::grass_tint(self.column(x + dx, z + dz).biome);
+                    (0..3).for_each(|k| sum[k] += t[k] / 5.0);
+                }
+                sum
+            })
+        })
+    }
+
     /// Block ids of leaves, which the horizon looks past when it reads the ground.
     pub fn foliage_ids(&self) -> [u8; 2] {
         [self.leaves, self.pine_leaves]
@@ -355,8 +381,6 @@ impl Generator {
                         self.sand
                     } else if y < h {
                         self.dirt
-                    } else if column.biome == Biome::Pines {
-                        self.pine_grass
                     } else {
                         self.grass
                     };
@@ -791,6 +815,17 @@ mod tests {
     }
 
     #[test]
+    fn grass_tint_is_shared_between_chunks_and_plains_is_plain() {
+        let g = Generator::new(7, &crate::mods::base_mod().unwrap()).with_recipe(LATEST);
+        let (left, right) = (g.tint_nodes(IVec2::new(3, -2)), g.tint_nodes(IVec2::new(4, -2)));
+        for row in 0..3 {
+            assert_eq!(left[row][2], right[row][0]);
+        }
+        assert_eq!(Generator::grass_tint(Biome::Plains), [1.0; 3]);
+        assert!(Generator::grass_tint(Biome::Pines)[0] < 1.0 && Generator::grass_tint(Biome::Pines)[2] > 1.0);
+    }
+
+    #[test]
     fn latest_chunks_have_sand_pines_and_snow() {
         let g = generator(7).with_recipe(LATEST);
         let find = |want: Biome| {
@@ -805,7 +840,6 @@ mod tests {
         };
         assert!(has(find(Biome::Desert), g.sand));
         let cold = find(Biome::Pines);
-        assert!(has(cold, g.pine_grass));
         assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), g.pine_leaves) || has(cold + IVec2::new(0, d), g.pine_leaves)));
         let peak = (0..250000)
             .map(|i| IVec2::new((i % 500 - 250) * 2, (i / 500 - 250) * 2))

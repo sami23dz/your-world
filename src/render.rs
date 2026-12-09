@@ -297,12 +297,30 @@ pub fn layers(blocks: &[BlockType]) -> Image {
     image
 }
 
+/// Grass colour shifts at 3x3 points, 8 blocks apart, over a chunk (see `Generator::tint_nodes`).
+pub type Tint = [[[f32; 3]; 3]; 3];
+pub const NO_TINT: Tint = [[[1.0; 3]; 3]; 3];
+
+/// The tint at a point in chunk-local blocks, blended between the four nearest nodes.
+fn tint_at(tint: &Tint, x: f32, z: f32) -> [f32; 3] {
+    let (fx, fz) = ((x / 8.0).clamp(0.0, 2.0), (z / 8.0).clamp(0.0, 2.0));
+    let (ix, iz) = ((fx as usize).min(1), (fz as usize).min(1));
+    let (tx, tz) = (fx - ix as f32, fz - iz as f32);
+    std::array::from_fn(|k| {
+        let top = tint[iz][ix][k] * (1.0 - tx) + tint[iz][ix + 1][k] * tx;
+        let bottom = tint[iz + 1][ix][k] * (1.0 - tx) + tint[iz + 1][ix + 1][k] * tx;
+        top * (1.0 - tz) + bottom * tz
+    })
+}
+
 /// A chunk and its eight neighbours, enough to mesh it without the world.
 pub struct Area {
     /// Row by row, starting north-west; index 4 is the chunk being meshed.
     pub chunks: [Arc<Chunk>; 9],
     /// Where the middle chunk is, in chunks: picks each block's texture variant.
     pub origin: IVec2,
+    /// How grass is coloured here.
+    pub tint: Tint,
 }
 
 impl Area {
@@ -369,6 +387,8 @@ struct Face {
     layer: u16,
     shade: [u8; 4],
     lowered: bool,
+    /// Grass takes the colour of its place.
+    tinted: bool,
 }
 
 impl Face {
@@ -506,6 +526,7 @@ impl Mesher<'_> {
             shade,
             // The water surface sits a little below the block edge.
             lowered: water && self.cells.get(cell + IVec3::Y) != id,
+            tinted: pattern == Some(GRASS),
         })
     }
 }
@@ -583,9 +604,16 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
                         }
                         part.positions.push(position.to_array());
                         part.uvs.push(uvs[k]);
-                        part.layers.push([face.layer as f32, 0.0]);
                         let l = light[face.shade[k] as usize];
-                        part.colors.push([l, l, l, 1.0]);
+                        if face.tinted {
+                            // The shader keeps the tint to the green parts and reads the plain shade from here.
+                            let t = tint_at(&area.tint, position.x, position.z);
+                            part.layers.push([face.layer as f32, 1.0 + l]);
+                            part.colors.push([l * t[0], l * t[1], l * t[2], 1.0]);
+                        } else {
+                            part.layers.push([face.layer as f32, 0.0]);
+                            part.colors.push([l, l, l, 1.0]);
+                        }
                     }
                     // Split the quad along the diagonal that keeps shadows even.
                     let s = face.shade.map(u16::from);
@@ -616,7 +644,7 @@ mod tests {
             let empty = Arc::new(Chunk::empty());
             let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
             chunks[4] = Arc::new(chunk);
-            let area = Area { chunks, origin: IVec2::ZERO };
+            let area = Area { chunks, origin: IVec2::ZERO, tint: NO_TINT };
             let mesher = Mesher { area: &area, cells: Cells::new(&area), blocks: &blocks, layout: Layout::new(&blocks), sky: [[0; 16]; 16] };
             let east = FACES.iter().position(|f| f.0 == [1, 0, 0]).unwrap();
             mesher.face(IVec3::new(4, 5, 4), east).unwrap().layer % 3
@@ -639,7 +667,7 @@ mod tests {
         let empty = Arc::new(Chunk::empty());
         let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
         chunks[4] = Arc::new(chunk);
-        chunk_mesh(&Area { chunks, origin: IVec2::ZERO }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
+        chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
     }
 
     #[test]
@@ -774,7 +802,7 @@ mod tests {
             for cz in -3..3 {
                 let chunks: [Arc<Chunk>; 9] =
                     std::array::from_fn(|i| Arc::new(generator.chunk(IVec2::new(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1))));
-                let meshes = chunk_mesh(&Area { chunks, origin: IVec2::new(cx, cz) }, &registry.blocks);
+                let meshes = chunk_mesh(&Area { chunks, origin: IVec2::new(cx, cz), tint: NO_TINT }, &registry.blocks);
                 total += meshes.iter().flatten().map(|m| m.count_vertices()).sum::<usize>();
                 quads += 1;
             }

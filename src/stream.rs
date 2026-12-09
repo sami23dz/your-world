@@ -18,7 +18,7 @@ use crate::lighting::{MAX_SHADOWS, Quality};
 use crate::settings::{HORIZON_REACH, Settings};
 use crate::material::BlockMaterial;
 use crate::player::Player;
-use crate::render::{Area, ChunkMeshes, DEEP, chunk_mesh};
+use crate::render::{Area, ChunkMeshes, DEEP, NO_TINT, chunk_mesh};
 use crate::water::Water;
 use crate::world::{CHUNK, Chunk, World, chunk_of};
 
@@ -137,15 +137,21 @@ impl Terrain {
             && let Some(area) = self.area(pos)
         {
             self.meshing.remove(&pos);
+            let mut area = area;
+            area.tint = self.generator.tint_nodes(pos);
             let mesh = chunk_mesh(&area, blocks);
             self.show(commands, meshes, pos, mesh);
         }
     }
 
     /// Builds a chunk's mesh on a background thread.
-    fn start_mesh(&mut self, pos: IVec2, area: Area, blocks: &[crate::mods::BlockType]) {
+    fn start_mesh(&mut self, pos: IVec2, mut area: Area, blocks: &[crate::mods::BlockType]) {
         let blocks = blocks.to_vec();
-        let task = AsyncComputeTaskPool::get().spawn(async move { chunk_mesh(&area, &blocks) });
+        let generator = self.generator.clone();
+        let task = AsyncComputeTaskPool::get().spawn(async move {
+            area.tint = generator.tint_nodes(area.origin);
+            chunk_mesh(&area, &blocks)
+        });
         self.meshing.insert(pos, task);
     }
 
@@ -175,7 +181,7 @@ impl Terrain {
             .flat_map(|z| (-1..=1).map(move |x| pos + IVec2::new(x, z)))
             .map_while(|p| self.world.chunk(p))
             .collect();
-        Some(Area { chunks: chunks.try_into().ok()?, origin: pos })
+        Some(Area { chunks: chunks.try_into().ok()?, origin: pos, tint: NO_TINT })
     }
 
     fn show(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, pos: IVec2, built: ChunkMeshes) {
@@ -430,7 +436,7 @@ mod tests {
         for x in 0..6 {
             terrain.shown.insert(at(x), [Entity::PLACEHOLDER; 4]);
         }
-        let area = Area { chunks: std::array::from_fn(|_| Arc::new(Chunk::empty())), origin: IVec2::ZERO };
+        let area = Area { chunks: std::array::from_fn(|_| Arc::new(Chunk::empty())), origin: IVec2::ZERO, tint: NO_TINT };
         terrain.start_mesh(at(0), area, &[]);
         // 9 is not on screen.
         terrain.dirty_flow = [0, 9, 1, 2, 3, 4].map(at).to_vec();
