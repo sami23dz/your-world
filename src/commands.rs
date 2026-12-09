@@ -342,8 +342,10 @@ fn speed(env: &mut Env, args: &[&str]) -> Reply {
     }
 }
 
+const BIOMES: [Biome; 7] = [Biome::Ocean, Biome::Plains, Biome::Forest, Biome::Mountains, Biome::River, Biome::Pines, Biome::Desert];
+
 fn biome_named(name: &str) -> Option<Biome> {
-    [Biome::Ocean, Biome::Plains, Biome::Forest, Biome::Mountains, Biome::River, Biome::Pines, Biome::Desert]
+    BIOMES
         .into_iter()
         .find(|b| format!("{b:?}").eq_ignore_ascii_case(name))
 }
@@ -389,6 +391,71 @@ fn locate(env: &mut Env, args: &[&str]) -> Reply {
         Some(p) => Ok(format!("Nearest {} is at x {} z {}, {} blocks away. Go there with /tp {} {}.", name.to_lowercase(), p.x, p.y, (p - from).as_vec2().length().round(), p.x, p.y)),
         None => Err(format!("No {} within {LOCATE_RADIUS} blocks.", name.to_lowercase())),
     }
+}
+
+/// One tappable suggestion: what the button says, and the whole line the box gets when it is tapped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Suggestion {
+    pub label: String,
+    pub line: String,
+}
+
+/// Most suggestions shown at once.
+pub const MAX_SUGGESTIONS: usize = 12;
+
+/// The words that make sense for the next part of a line, for commands whose parts are words.
+fn choices(registry: &CommandRegistry, blocks: &[BlockType], name: &str, done: &[&str]) -> Vec<String> {
+    let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    let block_names = || std::iter::once("air".to_string()).chain(blocks.iter().map(|b| b.name.clone())).collect::<Vec<_>>();
+    match (name, done.len()) {
+        ("help", 0) => registry.names().map(String::from).collect(),
+        ("tp", 0) => words(&["spawn", "~"]),
+        ("time", 0) => words(&["set", "add", "query", "daylength"]),
+        ("time", 1) if done[0] == "set" => TIMES.iter().map(|(n, _)| n.to_string()).collect(),
+        ("setblock", 3) | ("fill", 6) => block_names(),
+        ("fill", 7) => words(&["replace"]),
+        ("fill", 8) if done[7] == "replace" => block_names(),
+        ("fly", 0) => words(&["on", "off"]),
+        ("speed", 0) => words(&["reset"]),
+        ("locate", 0) => BIOMES.iter().map(|b| format!("{b:?}").to_lowercase()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Suggestions for the line being typed: command names first, then the words that fit the next part.
+pub fn suggest(registry: &CommandRegistry, blocks: &[BlockType], line: &str) -> Vec<Suggestion> {
+    let text = line.trim_start().trim_start_matches('/');
+    let ends_in_space = text.ends_with(char::is_whitespace);
+    let mut parts: Vec<&str> = text.split_whitespace().collect();
+    // The part being typed (empty when the line ends in a space).
+    let typing = if ends_in_space || parts.is_empty() { "" } else { parts.pop().unwrap_or("") };
+    let typing = typing.to_lowercase();
+    let (head, options): (String, Vec<String>) = match parts.split_first() {
+        None => (String::new(), registry.names().map(String::from).collect()),
+        Some((name, done)) => {
+            let name = name.to_lowercase();
+            if registry.get(&name).is_none() {
+                return Vec::new();
+            }
+            (format!("{name} {}", done.join(" ")), choices(registry, blocks, &name, done))
+        }
+    };
+    let head = head.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut found: Vec<String> = options.into_iter().filter(|o| o.starts_with(&typing)).collect();
+    found.sort();
+    found.dedup();
+    // Nothing left to suggest once the word is typed in full.
+    if found.len() == 1 && found[0] == typing && !typing.is_empty() && !head.is_empty() {
+        return Vec::new();
+    }
+    found
+        .into_iter()
+        .take(MAX_SUGGESTIONS)
+        .map(|word| {
+            let line = if head.is_empty() { format!("{word} ") } else { format!("{head} {word} ") };
+            Suggestion { label: word, line }
+        })
+        .collect()
 }
 
 /// How `/help` reads: every command, or one command in full.
@@ -449,6 +516,22 @@ mod tests {
         fn id(&self, name: &str) -> u8 {
             block_id(&self.blocks, name).unwrap()
         }
+    }
+
+    #[test]
+    fn suggestions_follow_what_is_typed() {
+        let game = Game::new();
+        let labels = |line: &str| suggest(&game.registry, &game.blocks, line).into_iter().map(|s| s.line).collect::<Vec<_>>();
+        assert_eq!(labels("ti"), ["time "]);
+        assert_eq!(labels("/TI"), ["time "]);
+        assert!(labels("").len() == MAX_SUGGESTIONS.min(game.registry.names().count()));
+        assert_eq!(labels("time "), ["time add ", "time daylength ", "time query ", "time set "]);
+        assert_eq!(labels("time set ni"), ["time set night "]);
+        assert!(labels("setblock 0 0 0 ").contains(&"setblock 0 0 0 air ".to_string()));
+        assert!(labels("setblock 0 0 ").is_empty());
+        assert_eq!(labels("locate de"), ["locate desert "]);
+        assert!(labels("nonsense ").is_empty());
+        assert!(labels("fill 1 2 3 4 5 6 stone r").contains(&"fill 1 2 3 4 5 6 stone replace ".to_string()));
     }
 
     #[test]
