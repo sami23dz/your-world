@@ -815,6 +815,20 @@ mod tests {
     }
 
     #[test]
+    fn world_map_has_continents_and_plenty_of_ocean() {
+        let g = Generator::new(7, &crate::mods::base_mod().unwrap()).with_recipe(LATEST);
+        let (mut land, mut total) = (0, 0);
+        for i in -40..40 {
+            for j in -40..40 {
+                total += 1;
+                land += (g.ground((i * 250) as f32, (j * 250) as f32) > g.sea as f32) as i32;
+            }
+        }
+        let share = land as f32 / total as f32;
+        assert!((0.25..0.6).contains(&share), "land share {share}");
+    }
+
+    #[test]
     fn grass_tint_is_shared_between_chunks_and_plains_is_plain() {
         let g = Generator::new(7, &crate::mods::base_mod().unwrap()).with_recipe(LATEST);
         let (left, right) = (g.tint_nodes(IVec2::new(3, -2)), g.tint_nodes(IVec2::new(4, -2)));

@@ -37,6 +37,7 @@ Why: Sami wants a game where anything he or others imagine can be made, without 
 - Block changes persist; water flows; caves have a soft warm player-following glow. Cave-mouth light spread, torches and other local light sources remain future work.
 - Biomes: plains, big-tree forests (trees from tiny to house-sized to tower-sized), mountains with cliffs, caves and snow, oceans, lakes. Desert (a huge golden desert), jungle and other real-world biomes. Biomes blend gradually into each other (Sami, 2026-12; replaces "clear biome borders").
 - World direction (Sami, 2026-12): semi-realistic but fantasy, with real rules like real rivers, oceans and climates; cinematic views; a tall world. First the land and trees; living things later.
+- World scale (Sami, 2026-12-10): continents about 6,000 blocks across with plenty of ocean and islands, cold north and hot south (climate step still to build), existing worlds change too. Many more biomes will be added later and replace places, for example an always-cold polar biome like Antarctica, so biome choice must stay easy to extend.
 - Later: zombies, skeleton archers and fighters, maybe elves and mythical creatures; fantasy medieval villages of all sizes (some walled) with shops, a town hall, guards and residents who turn hostile if attacked; random structures.
 - UI: carefully designed to match the vibe (circles, a square menu button top right), no generic controls. Mods can add, remove and redesign UI.
 

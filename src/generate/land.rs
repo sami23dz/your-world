@@ -5,6 +5,11 @@ use super::{Biome, Column, Generator, smooth};
 use crate::noise::{fbm, noise2, unit};
 use crate::world::HEIGHT;
 
+/// Moves the coast: lower means more ocean.
+const CONTINENT_SHIFT: f32 = -0.14;
+/// How many blocks the middle of a continent stands above its coast.
+const INLAND_RISE: f32 = 20.0;
+
 impl Generator {
     /// Temperature and moisture, roughly -0.5..0.5.
     pub(super) fn climate(&self, x: f32, z: f32) -> (f32, f32) {
@@ -18,18 +23,27 @@ impl Generator {
         )
     }
 
+    /// The world map: how far inland a spot is. Below -0.22 is deep sea, above 0.05 is land.
+    /// Continents are about 6,000 blocks across, with small islands out at sea.
+    pub(super) fn continent(&self, x: f32, z: f32) -> f32 {
+        let big = fbm(self.salt(106), x / 3200.0, z / 3200.0, 4) * 1.5;
+        let isles = smooth(0.28, 0.4, fbm(self.salt(121), x / 380.0, z / 380.0, 3)) * 0.5 - 0.2;
+        (big + CONTINENT_SHIFT).max(isles)
+    }
+
     /// The broad shape of the land before water cuts it: height, how mountainous it is,
     /// and how much of it is above the continental shelf.
     fn shape(&self, wx: f32, wz: f32, dunes: f32, detail: f32) -> (f32, f32, f32) {
         let sea = self.sea as f32;
-        let continent = fbm(self.salt(106), wx / 1600.0, wz / 1600.0, 4) + 0.3;
+        let continent = self.continent(wx, wz);
         let rolling = fbm(self.salt(107), wx / 170.0, wz / 170.0, 4);
         let hilly = smooth(-0.1, 0.45, fbm(self.salt(108), wx / 450.0, wz / 450.0, 2));
         let mut h = sea + 5.0 + rolling * 4.0 + hilly * (rolling + 0.35).max(0.0) * self.hills * 1.5;
         h -= smooth(0.36, 0.55, fbm(self.salt(109), wx / 130.0, wz / 130.0, 3)) * (1.0 - hilly) * 13.0;
 
         // Mountains: sharp ridges.
-        let range = smooth(0.0, 0.38, fbm(self.salt(111), wx / 900.0, wz / 900.0, 3));
+        // Ranges stand inland; coasts and islands are low.
+        let range = smooth(0.0, 0.38, fbm(self.salt(111), wx / 900.0, wz / 900.0, 3)) * smooth(0.0, 0.3, continent);
         if range > 0.0 {
             let ridge = (1.0 - fbm(self.salt(112), wx / 260.0, wz / 260.0, 4).abs() * 2.4).max(0.0);
             let mut rise = range * range * (0.2 + ridge * ridge * 0.95) * self.mountains * 1.35;
@@ -41,6 +55,8 @@ impl Generator {
         let wave = 1.0 - noise2(self.salt(115), wx / 24.0, wz / 75.0).abs();
         h += dunes * (1.0 - range) * wave * wave * 8.0;
 
+        // Land rises gently toward the middle of a continent, so water always has a way to the sea.
+        h += smooth(0.0, 0.5, continent) * INLAND_RISE;
         let shore = smooth(-0.22, 0.05, continent);
         let floor = sea - 24.0 + rolling * 6.0;
         (floor + (h - floor) * shore, range, shore)
