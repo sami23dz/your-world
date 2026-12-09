@@ -90,6 +90,7 @@ pub struct Palette {
     /// Texture layer plus one (zero: none) of the top and side of the named blocks.
     layers: Arc<HashMap<String, [u32; 2]>>,
     grass: [f32; 3],
+    pine_grass: [f32; 3],
     dirt: [f32; 3],
     stone: [f32; 3],
     sand: [f32; 3],
@@ -113,6 +114,7 @@ impl Palette {
             blocks: Arc::from(Vec::new()),
             layers: Arc::default(),
             grass: paint("grass"),
+            pine_grass: paint("pine_grass"),
             dirt: paint("dirt"),
             stone: paint("stone"),
             sand: paint("sand"),
@@ -142,7 +144,7 @@ impl Palette {
 
     /// Texture layers of the blocks the land is made of, by name: `layer(name, side)`.
     pub fn with_layers(mut self, layer: impl Fn(&str, bool) -> usize) -> Self {
-        let names = ["grass", "dirt", "stone", "sand", "leaves", "snow", "wood", "pine_leaves"];
+        let names = ["grass", "dirt", "stone", "sand", "leaves", "snow", "wood", "pine_leaves", "pine_grass"];
         self.layers = Arc::new(names.map(|n| (n.to_string(), [layer(n, false) as u32 + 1, layer(n, true) as u32 + 1])).into());
         self
     }
@@ -165,6 +167,7 @@ enum Kind {
     Water,
     Sand,
     Grass,
+    PineGrass,
     Forest,
     Pines,
     Mountain,
@@ -204,6 +207,7 @@ fn sample(g: &Generator, edits: &FarEdits, level: usize, x: i32, z: i32) -> Cell
         // Trees too small to draw one by one still lift and darken the forest.
         Biome::Forest if s > 4 && s <= 8 => (Kind::Forest, 4),
         Biome::Forest if s > 8 => (Kind::Forest, 9),
+        Biome::Pines => (Kind::PineGrass, 0),
         _ => (Kind::Grass, 0),
     };
     Cell { top: height + 1 + canopy, kind }
@@ -389,6 +393,7 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 Kind::Block(id) => palette.block(id),
                 Kind::Sand => (look(palette.sand, "sand", false), look(palette.sand, "sand", true)),
                 Kind::Grass => (look(palette.grass, "grass", false), look(palette.dirt, "grass", true)),
+                Kind::PineGrass => (look(palette.pine_grass, "pine_grass", false), look(palette.dirt, "pine_grass", true)),
                 Kind::Forest => (look(palette.leaves, "leaves", false), look(palette.leaves, "leaves", true)),
                 Kind::Pines => (look(palette.pine, "pine_leaves", false), look(palette.pine, "pine_leaves", true)),
                 Kind::Mountain => unreachable!(),
@@ -422,7 +427,7 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
             let sides = around.iter().filter(|n| steep(n) >= 0.9).count();
             let slope = around.iter().map(steep).fold(0.0, f32::max);
             let (top, wall) = match c.kind {
-                Kind::Water | Kind::Block(_) | Kind::Sand | Kind::Grass | Kind::Forest | Kind::Pines => plain(c.kind),
+                Kind::Water | Kind::Block(_) | Kind::Sand | Kind::Grass | Kind::PineGrass | Kind::Forest | Kind::Pines => plain(c.kind),
                 Kind::Mountain if g.far_snowy(origin.x + i * s, origin.y + j * s, c.top, slope) => (look(palette.snow, "snow", false), look(palette.stone, "stone", true)),
                 Kind::Mountain if sides >= 2 => (look(palette.stone, "stone", false), look(palette.stone, "stone", true)),
                 Kind::Mountain => (look(palette.grass, "grass", false), look(palette.stone, "stone", true)),

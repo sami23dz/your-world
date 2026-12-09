@@ -19,3 +19,5 @@ Known limits:
 - Mods have one `forest_amount`, `hill_height`, `mountain_height` for both recipes.
 
 The world is 384 blocks tall. Saves are `YWSAVE2` (two bytes of height per edit); `YWSAVE1` saves still load.
+
+**Pine grass.** The base mod has a block `pine_grass` (id 10, appended after `pine_leaves` so old saves keep their ids), a darker green (0x3a7d4e) that matches the pine trees. The generator uses it instead of `grass` as the surface in the Pines biome, and the far horizon paints Pines ground with it (`Kind::PineGrass`). A mod that does not define it falls back to `grass`. Biome edges change colour in one step, not a blend.
