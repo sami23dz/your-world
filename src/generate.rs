@@ -54,6 +54,7 @@ pub struct Generator {
     pub seed: u64,
     recipe: u32,
     pine_leaves: u8,
+    pine_grass: u8,
     grass: u8,
     dirt: u8,
     stone: u8,
@@ -121,6 +122,7 @@ impl Generator {
             seed,
             recipe: CLASSIC,
             pine_leaves: mods.id("pine_leaves"),
+            pine_grass: Some(mods.id("pine_grass")).filter(|&id| id != 0).unwrap_or(mods.id("grass")),
             grass: mods.id("grass"),
             dirt: mods.id("dirt"),
             stone: mods.id("stone"),
@@ -353,6 +355,8 @@ impl Generator {
                         self.sand
                     } else if y < h {
                         self.dirt
+                    } else if column.biome == Biome::Pines {
+                        self.pine_grass
                     } else {
                         self.grass
                     };
@@ -801,6 +805,7 @@ mod tests {
         };
         assert!(has(find(Biome::Desert), g.sand));
         let cold = find(Biome::Pines);
+        assert!(has(cold, g.pine_grass));
         assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), g.pine_leaves) || has(cold + IVec2::new(0, d), g.pine_leaves)));
         let peak = (0..250000)
             .map(|i| IVec2::new((i % 500 - 250) * 2, (i / 500 - 250) * 2))

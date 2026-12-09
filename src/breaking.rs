@@ -35,7 +35,7 @@ pub fn seconds(name: &str) -> f32 {
         "snow" => 0.3,
         "sand" => 0.45,
         "dirt" => 0.55,
-        "grass" => 0.65,
+        "grass" | "pine_grass" => 0.65,
         "wood" => 1.2,
         "stone" => 2.0,
         "water" => 0.0,
