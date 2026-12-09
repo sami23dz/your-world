@@ -6,13 +6,13 @@
 use bevy::{
     input_focus::InputFocus,
     prelude::*,
-    text::EditableText,
+    text::{EditableText, TextEdit},
     ui_widgets::{Activate, TextInput},
 };
 
 use crate::Blocks;
 use crate::clock::Clock;
-use crate::commands::{CommandRegistry, Env, execute};
+use crate::commands::{CommandRegistry, Env, MAX_SUGGESTIONS, Suggestion, execute, suggest};
 use crate::menu::{Screen, Theme, button, label};
 use crate::player::Player;
 use crate::stream::Terrain;
@@ -34,6 +34,9 @@ pub struct ConsoleLog {
     /// Frames to wait before running a line typed with Enter: the box applies keystrokes after the keys are read.
     run_wait: u8,
     changed: bool,
+    /// What the buttons under the box offer, and the text they were made for.
+    suggestions: Vec<Suggestion>,
+    suggested_for: Option<String>,
 }
 
 #[derive(Component)]
@@ -46,6 +49,11 @@ struct LogText;
 struct Toast;
 #[derive(Component)]
 struct CommandBox;
+/// One of the suggestion buttons under the box, and the text inside it.
+#[derive(Component)]
+struct Chip(usize);
+#[derive(Component)]
+struct ChipLabel(usize);
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Control {
     Go,
@@ -60,7 +68,7 @@ impl Plugin for ConsolePlugin {
             .insert_resource(CommandRegistry::builtin())
             .add_systems(Startup, spawn)
             .add_observer(pressed)
-            .add_systems(Update, (keys, run.run_if(asked), sync).chain());
+            .add_systems(Update, (keys, run.run_if(asked), suggestions, sync).chain());
     }
 }
 
@@ -118,6 +126,23 @@ fn spawn(mut commands: Commands, theme: Res<Theme>) {
                 row.spawn((button(&theme, 60.0, 38.0), Control::Go)).with_child(label(&theme, "Go", 17.0));
                 row.spawn((button(&theme, 44.0, 38.0), Control::Close)).with_child(label(&theme, "X", 17.0));
             });
+            panel.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(6), row_gap: px(6), ..default() }).with_children(|chips| {
+                for i in 0..MAX_SUGGESTIONS {
+                    chips
+                        .spawn((button(&theme, 10.0, 34.0), Chip(i)))
+                        .insert(Node {
+                            display: Display::None,
+                            min_width: px(44),
+                            height: px(34),
+                            padding: UiRect::horizontal(px(10)),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            border: UiRect::all(px(2)),
+                            ..default()
+                        })
+                        .with_child((ChipLabel(i), label(&theme, "", 16.0)));
+                }
+            });
         });
 }
 
@@ -129,10 +154,18 @@ struct OpenTag;
 fn pressed(
     event: On<Activate>,
     controls: Query<(&Control, Has<OpenTag>)>,
+    chips: Query<&Chip>,
+    mut input: Query<&mut EditableText, With<CommandBox>>,
     mut screen: ResMut<Screen>,
     mut log: ResMut<ConsoleLog>,
     mut focus: ResMut<InputFocus>,
 ) {
+    if let Ok(Chip(i)) = chips.get(event.entity) {
+        if let (Some(suggestion), Ok(mut text)) = (log.suggestions.get(*i), input.single_mut()) {
+            set_text(&mut text, &suggestion.line);
+        }
+        return;
+    }
     let Ok((control, opens)) = controls.get(event.entity) else { return };
     match (control, opens) {
         (Control::Go, true) => {
@@ -191,7 +224,7 @@ fn keys(
                 };
                 log.recall = next;
                 let line = next.map(|i| log.history[i].clone()).unwrap_or_default();
-                *text = EditableText::new(line);
+                set_text(&mut text, &line);
             }
         }
         _ => {}
@@ -244,6 +277,40 @@ fn run(
         log.toast_until = time.elapsed_secs_f64() + 4.0 + reply.lines().count() as f64 * 1.5;
         *screen = Screen::Playing;
         focus.clear();
+    }
+}
+
+/// Puts a line in the box with the cursor at its end, keeping the box itself (replacing it left the text invisible).
+fn set_text(text: &mut EditableText, line: &str) {
+    text.editor_mut().set_text(line);
+    text.queue_edit(TextEdit::TextEnd(false));
+}
+
+/// Keeps the suggestion buttons matched to what is in the box.
+fn suggestions(
+    screen: Res<Screen>,
+    registry: Res<CommandRegistry>,
+    blocks: Res<Blocks>,
+    mut log: ResMut<ConsoleLog>,
+    input: Query<&EditableText, With<CommandBox>>,
+    mut chips: Query<(&Chip, &mut Node)>,
+    mut labels: Query<(&ChipLabel, &mut Text)>,
+) {
+    if *screen != Screen::Console {
+        return;
+    }
+    let Ok(text) = input.single() else { return };
+    let now = text.value().to_string();
+    if log.suggested_for.as_deref() == Some(now.as_str()) {
+        return;
+    }
+    log.suggestions = suggest(&registry, &blocks.0, &now);
+    log.suggested_for = Some(now);
+    for (Chip(i), mut node) in &mut chips {
+        node.display = if *i < log.suggestions.len() { Display::Flex } else { Display::None };
+    }
+    for (ChipLabel(i), mut text) in &mut labels {
+        text.0 = log.suggestions.get(*i).map(|s| s.label.clone()).unwrap_or_default();
     }
 }
 

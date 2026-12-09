@@ -7,6 +7,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 - Water surface has gentle moving ripples, a sky reflection that grows toward the horizon, and a sun glint (C3, asked by Sami).
 - Breaking takes time outside Creative: hold Break and cracks grow over the block in ten stages until it breaks; time depends on the block (C1, asked by Sami).
 - Waterfalls fall in tiers with moving white water, and the stone pillars beside them are gone (C3, asked by Sami).
+- Command line suggestions: tappable buttons for command names, block names, times and biomes while typing (C2, asked by Sami).
 - Command system: a "/" button (or the / key) opens a command line; /help /pos /tp /kill /time /setblock /fill /clone /seed /say /fly /speed /locate (C2, asked by Sami).
 - Rivers run downhill from the mountains to the sea, with waterfalls and pools; worlds on the new land change to match (C3, asked by Sami).
 - Horizon: far land starts with real-size 1-block cells and fades into thick fog (Voxy-like); settings now 18/36/72/144/288 chunks, default 36; flat far ground is merged into long quads; new horizon tiles wait until every real chunk in view is loaded and drawn (C1, asked by Sami).
