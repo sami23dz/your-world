@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use bevy::math::{IVec2, Vec2};
 
 use super::{Generator, smooth};
-use crate::noise::{fbm, unit};
+use crate::noise::{fbm, noise2, unit};
 
 /// Blocks between the points a river can pass through.
 const STEP: i32 = 24;
@@ -112,7 +112,28 @@ impl Generator {
         for i in 1..before.len().saturating_sub(1) {
             nodes[i].at = (before[i - 1] + before[i] * 2.0 + before[i + 1]) / 4.0;
         }
+        // The path has moved, so set the water by the land it really crosses now: otherwise
+        // it could hang high over a valley and need walls to hold it.
+        let mut level = f32::MAX;
+        for node in &mut nodes {
+            let here = node.at - self.meander(node.at);
+            let low = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                .map(|d| {
+                    let p = here + d * (node.width + 4.0);
+                    self.ground(p.x, p.y)
+                })
+                .into_iter()
+                .fold(f32::MAX, f32::min);
+            level = level.min(node.level).min((low - 1.0).floor()).max((self.sea - 1) as f32);
+            node.level = level;
+        }
         nodes
+    }
+
+    /// How far the river bends away from its path here.
+    fn meander(&self, p: Vec2) -> Vec2 {
+        let bend = |salt| fbm(self.salt(salt), p.x / 64.0, p.y / 64.0, 2) * 28.0;
+        Vec2::new(bend(131), bend(132))
     }
 
     fn path(&self, cell: IVec2) -> Arc<Vec<Node>> {
@@ -161,10 +182,7 @@ impl Generator {
     pub(super) fn river(&self, x: i32, z: i32, h: f32) -> Water {
         let (fx, fz) = (x as f32, z as f32);
         // Bend the straight pieces into meanders.
-        let p = Vec2::new(
-            fx + fbm(self.salt(131), fx / 64.0, fz / 64.0, 2) * 28.0,
-            fz + fbm(self.salt(132), fx / 64.0, fz / 64.0, 2) * 28.0,
-        );
+        let p = Vec2::new(fx, fz) + self.meander(Vec2::new(fx, fz));
         let sea = (self.sea - 1) as f32;
         let region = IVec2::new((p.x.floor() as i32).div_euclid(REGION), (p.y.floor() as i32).div_euclid(REGION));
         let (mut ground, mut bank) = (h, f32::MIN);
@@ -172,36 +190,84 @@ impl Generator {
         let mut wet: Option<(f32, f32)> = None;
         let mut beside: Option<f32> = None;
         let mut away = f32::MAX;
+        // The lowest water running close by.
+        let mut under = f32::MAX;
+        // Rough edges for lips and rocks.
+        let (jag, crag) = (noise2(self.salt(134), fx / 5.0, fz / 5.0), noise2(self.salt(135), fx / 9.0, fz / 9.0));
         for piece in self.pieces(region).iter() {
             let (a, b) = (piece.from, piece.to);
             let along = b.at - a.at;
             let t = ((p - a.at).dot(along) / along.length_squared()).clamp(0.0, 1.0);
             let distance = p.distance(a.at + along * t);
-            let width = a.width + (b.width - a.width) * t;
+            let mut width = a.width + (b.width - a.width) * t;
+            let drop = a.level - b.level;
+            let falls = drop >= FALL;
+            let mut level = (a.level + (b.level - a.level) * t).round();
+            // A fall steps down in up to three tiers, each lip a ragged horseshoe.
+            let (mut past, mut curtain, mut plunge) = (0.0, None, 0.0);
+            if falls {
+                let length = along.length();
+                let tiers = (drop / 16.0).ceil().min(3.0);
+                let spacing = length * 0.42 / tiers;
+                past = t * length - length * 0.18 + (1.0 - (distance / width).min(1.0).powi(2)) * 3.0 + jag * 3.0;
+                let done = if past < 0.0 { 0.0 } else { ((past / spacing).floor() + 1.0).min(tiers) };
+                let step = |k: f32| (a.level - drop * k / tiers).round();
+                level = step(done);
+                if done > 0.0 {
+                    let below = past - (done - 1.0) * spacing;
+                    if below < 1.8 + jag * 1.4 {
+                        // The falling sheet, uneven across.
+                        curtain = Some(step(done - 1.0));
+                        width = width.max(2.5) * (1.05 + crag * 0.3);
+                    } else if below < 9.0 {
+                        // The pool it digs underneath.
+                        width *= 1.35;
+                        plunge = 2.0;
+                    }
+                }
+            }
             let edge = distance - width;
             away = away.min(edge);
             if edge > REACH - 30.0 {
                 continue;
             }
-            let falls = a.level - b.level >= FALL;
-            let level = if falls { if t < 0.5 { a.level } else { b.level } } else { (a.level + (b.level - a.level) * t).round() };
+            if edge < 5.0 {
+                under = under.min(level);
+            }
             if edge <= 0.0 {
-                let depth = 1.0 + 3.0 * (1.0 - (distance / width).powi(2)) * (width / 6.0).min(1.0);
-                // Just past a fall the water still stands as high as the lip: the curtain.
-                let curtain = falls && t >= 0.5 && (t - 0.5) * along.length() < 2.5;
-                let (surface, bed) = if curtain { (a.level, b.level - 3.0) } else { (level, level - depth) };
+                let depth = 1.0 + plunge + 3.0 * (1.0 - (distance / width).powi(2)) * (width / 6.0).min(1.0);
+                let (surface, bed) = match curtain {
+                    Some(above) => (above, level - 3.0),
+                    None => (level, level - depth.round()),
+                };
                 if wet.is_none_or(|(s, b)| surface < s || (surface == s && bed < b)) {
                     wet = Some((surface, bed));
                 }
             } else {
                 // Valley walls: the higher the land above the water, the wider the slope.
                 let slope = (8.0 + (h - level).max(0.0) * 1.1).min(REACH - 32.0);
+                // Broken rock, not a smooth cut.
+                let broken = (edge + crag * 6.0 + jag * 4.0).max(0.0);
                 if edge < slope && h > level + 1.0 {
-                    ground = ground.min(level + 1.0 + (h - level - 1.0) * smooth(0.0, slope, edge));
+                    ground = ground.min(level + 1.0 + (h - level - 1.0) * smooth(0.0, slope, broken));
                 }
-                if edge < 3.0 && h >= sea && level > sea {
-                    bank = bank.max(level + 1.0);
-                    beside = Some(beside.map_or(level, |w: f32| w.min(level)));
+                if h >= sea && level > sea && edge < 22.0 {
+                    // Where the land is lower than the water it rises to hold it, as a rocky
+                    // shoulder that eases away, never as a thin wall.
+                    let ease = (edge - 2.5).max(0.0);
+                    let rough = if ease > 0.0 { crag * 3.0 + jag * 1.5 } else { 0.0 };
+                    let mut rise = level + 1.0 - ease * 0.9 + rough;
+                    // Short rocky flanks hug the falling water, nothing taller than needed.
+                    if falls && past > 0.0 && edge < 5.0 {
+                        rise = rise.max(a.level + 1.0 - past * 2.2 - edge * 2.5 + crag * 4.0 + jag * 2.0);
+                    }
+                    // Only the very edge may be built up far; farther out the shoulder
+                    // stays close to the land, so no cliff appears where it ends.
+                    let most = if ease > 0.0 { h + (14.0 - ease * 0.75).max(0.0) } else { f32::MAX };
+                    bank = bank.max(rise.min(most));
+                    if edge < 3.0 {
+                        beside = Some(beside.map_or(level, |w: f32| w.min(level)));
+                    }
                 }
             }
         }
@@ -209,7 +275,8 @@ impl Generator {
             // Another river's valley must not dig out from under this one, or its water would
             // stand as a wall in the air.
             Some((level, bed)) => Water { height: h.min(bed), level: Some(level as i32), wet: true, away },
-            None => Water { height: ground.max(bank), level: beside.map(|l| l as i32), wet: false, away },
+            // Beside a drop, rock is not piled high to hold the upper water: it just falls.
+            None => Water { height: ground.max(bank.min(under + 6.0)), level: beside.map(|l| l as i32), wet: false, away },
         }
     }
 }
