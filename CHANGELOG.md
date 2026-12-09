@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Far grass colour fades over biome edges instead of a hard step (C3, asked by Sami).
 - Player character: a blocky hooded wanderer with a flapping scarf and backpack, walk/jump/crouch animation, first-person arm and a View button for third person (C1, asked by Sami).
 - Grass is one block whose colour follows the biome (plains, forest, pines) and fades smoothly over biome edges, near and far (C3, asked by Sami).
 - Valley mist drifts in patches over low land at dawn and dusk, and soft light rays fan out from a low sun (C3, asked by Sami).
