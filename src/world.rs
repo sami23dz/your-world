@@ -221,7 +221,7 @@ impl World {
     }
 
     /// Unloaded terrain and the bottom of the world count as solid.
-    fn solid(&self, p: IVec3) -> bool {
+    pub fn solid(&self, p: IVec3) -> bool {
         if p.y < 0 {
             return true;
         }
