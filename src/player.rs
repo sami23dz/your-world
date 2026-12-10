@@ -208,7 +208,10 @@ pub fn load_world(
         let row = (registry.id(name) as usize).saturating_sub(1);
         layout.far(row, side as usize)
     });
-    let far_edits = crate::horizon::FarEdits::new([registry.id("leaves"), registry.id("pine_leaves")], registry.id("water"));
+    let far_edits = crate::horizon::FarEdits::new(
+        registry.blocks.iter().enumerate().filter(|(_, b)| b.name.ends_with("leaves")).map(|(i, _)| i as u8 + 1).collect(),
+        registry.id("water"),
+    );
     commands.insert_resource(Horizon::new(far, palette, far_edits));
     commands.insert_resource(Blocks(registry.blocks));
 
