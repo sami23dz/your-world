@@ -20,15 +20,18 @@ A texture replaces the look of the block with that name, whether the mod adds th
 **Outfits (3D clothes and hair).** `outfits/<id>.toml` plus `outfits/<id>.png` (at most 64x64). Example:
 
 ```
-name   = "Long hair"
-slot   = "hair"               # hair, hat, top, legs, shoes, back
-attach = "head"               # head, body, arm_left, arm_right, leg_left, leg_right
-hinge  = "0 8 5"              # swing pivot, pixels from the body part's joint (optional)
-swing  = "0.5"                # 0 = stiff (optional)
-boxes  = ["-5 7 -5  10 3 10  0 0", "-5 -4 4.5  10 13 2  0 13"]   # x y z  w h d  u v
+name   = "Messy hair"
+slot   = "hair"               # hair, hat, top, legs, shoes, back, neck
+color  = "96 74 66"           # normal colour; the png is multiplied by it (optional)
+attach = "head"               # starts a part: head, body, arm_left, arm_right, leg_left, leg_right
+hinge  = "0 8 4"              # swing pivot, pixels from the body part's joint (optional)
+swing  = "0.4"                # 0 = stiff (optional)
+boxes  = ["-5 8 -5  10 2 10  0 0", "-5 1.5 3.5  10 7 2  0 12"]   # x y z  w h d  u v
+attach = "arm_left"           # the next part; hinge, swing and boxes belong to the part above them
+boxes  = [...]
 ```
 
-Pixels are the body's pixels (the body is 32 tall), Y up, Z toward the back. Box sizes are whole numbers 1 to 32; `u v` is the top-left of the box's unfolded net (width 2*(w+d), height h+d) in the png. At most 16 boxes. A bad piece is skipped with a note in the mod report. Players wear pieces with `/wear <slot> <id>`.
+Pixels are the body's pixels (the body is 32 tall), Y up, Z toward the back. Box sizes are whole numbers 1 to 32; `u v` is the top-left of the box's unfolded net (width 2*(w+d), height h+d) in the png. At most 32 boxes in 8 parts. Transparent png pixels are holes. A bad piece is skipped with a note in the mod report. Players use `/wear <slot> <id> [colour]`, `/paint`, `/skin` and `/eyes`.
 
 A mod can export these functions (only `init` is required):
 
