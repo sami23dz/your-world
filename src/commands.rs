@@ -11,7 +11,7 @@ use crate::generate::Biome;
 use crate::mods::BlockType;
 use crate::player::Player;
 use crate::stream::Terrain;
-use crate::world::{HEIGHT, chunk_of};
+use crate::world::{HEIGHT, STAND_HEIGHT, chunk_of};
 
 /// The most blocks `/fill` and `/clone` change in one go.
 pub const MAX_BLOCKS: i64 = 32_768;
@@ -74,11 +74,14 @@ impl CommandRegistry {
         };
         let name = name.to_lowercase();
         let Some(command) = self.get(&name) else {
-            let close: Vec<&str> = self.names().filter(|n| n.starts_with(&name[..1.min(name.len())])).collect();
+            let close: Vec<&str> = self.names().filter(|n| name.chars().next().is_some_and(|c| n.starts_with(c))).collect();
             let hint = if close.is_empty() { String::new() } else { format!(" Did you mean {}?", close.join(", ")) };
             return Err(format!("Unknown command \"{name}\".{hint} Type /help."));
         };
-        (command.run)(env, args).map_err(|e| format!("{e}\nUsage: /{} {}", command.name, command.usage))
+        // Words like Noon or Spawn work in any case; what /say prints is left as typed.
+        let lowered: Vec<String> = args.iter().map(|a| a.to_lowercase()).collect();
+        let typed: Vec<&str> = if command.name == "say" { args.to_vec() } else { lowered.iter().map(String::as_str).collect() };
+        (command.run)(env, &typed).map_err(|e| format!("{e}\nUsage: /{} {}", command.name, command.usage))
     }
 
     /// Every command the game ships.
@@ -105,13 +108,20 @@ fn number(token: &str) -> Result<f32, String> {
     token.parse::<f32>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("\"{token}\" is not a number."))
 }
 
+/// The farthest a command may reach from the middle of the world (the world itself is far smaller in practice).
+const FAR_LIMIT: f32 = 30_000_000.0;
+
 /// A coordinate: a number, `~` (here) or `~5` (five from here).
 fn coord(token: &str, here: f32) -> Result<f32, String> {
-    match token.strip_prefix('~') {
-        Some("") => Ok(here),
-        Some(offset) => Ok(here + number(offset)?),
-        None => number(token),
+    let value = match token.strip_prefix('~') {
+        Some("") => here,
+        Some(offset) => here + number(offset)?,
+        None => number(token)?,
+    };
+    if value.abs() > FAR_LIMIT {
+        return Err(format!("{token} is too far; stay within {FAR_LIMIT} blocks of the middle."));
     }
+    Ok(value)
 }
 
 fn cell(tokens: &[&str], here: Vec3) -> Result<IVec3, String> {
@@ -216,6 +226,7 @@ fn setblock(env: &mut Env, args: &[&str]) -> Reply {
         return Err("That place is not loaded yet; go closer.".into());
     }
     env.terrain.edit(at, id);
+    free_player(env);
     Ok(format!("Set {} {} {} to {}.", at.x, at.y, at.z, name.to_lowercase()))
 }
 
@@ -224,7 +235,7 @@ fn region(tokens: &[&str], here: Vec3) -> Result<(IVec3, IVec3, i64), String> {
     let a = cell(&tokens[..3], here)?;
     let b = cell(&tokens[3..6], here)?;
     let (low, high) = (a.min(b), a.max(b));
-    let size = (high - low + IVec3::ONE).as_i64vec3();
+    let size = high.as_i64vec3() - low.as_i64vec3() + bevy::math::I64Vec3::ONE;
     let count = size.x * size.y * size.z;
     if count > MAX_BLOCKS {
         return Err(format!("That is {count} blocks; the limit is {MAX_BLOCKS}."));
@@ -260,6 +271,7 @@ fn fill(env: &mut Env, args: &[&str]) -> Reply {
             }
         }
     }
+    free_player(env);
     Ok(unloaded(format!("Changed {changed} blocks."), skipped))
 }
 
@@ -295,7 +307,20 @@ fn clone(env: &mut Env, args: &[&str]) -> Reply {
             skipped += 1;
         }
     }
+    free_player(env);
     Ok(unloaded(format!("Copied {changed} blocks."), skipped))
+}
+
+/// A block placed on the player would hold them for good, so lift them to the first free spot above.
+fn free_player(env: &mut Env) {
+    let mut feet = env.player.feet();
+    if !env.terrain.world.collides(feet, STAND_HEIGHT) {
+        return;
+    }
+    while env.terrain.world.collides(feet, STAND_HEIGHT) && feet.y < HEIGHT as f32 {
+        feet.y = feet.y.floor() + 1.0;
+    }
+    env.player.teleport(feet);
 }
 
 fn unloaded(text: String, skipped: i64) -> String {
@@ -676,5 +701,34 @@ mod tests {
         game.registry.add("hello", "", "Says hello.", |_, _| Ok("hey".into()));
         assert_eq!(game.run("hello").unwrap(), "hey");
         assert_eq!(game.registry.names().filter(|n| *n == "hello").count(), 1);
+    }
+
+    #[test]
+    fn odd_input_does_not_crash_or_freeze() {
+        let mut g = Game::new();
+        assert!(g.run("/é").unwrap_err().contains("Unknown command"));
+        assert!(g.run("fill -3e9 0 0 3e9 0 0 stone").is_err());
+        assert!(g.run("fill -2e7 0 0 2e7 0 0 stone").unwrap_err().contains("limit"));
+        assert!(g.run("clone 0 0 0 1 1 1 3e9 0 0").is_err());
+        assert!(g.run("tp 1e30 70 0").unwrap_err().contains("too far"));
+        assert!(g.run("tp 1e30 0").is_err());
+    }
+
+    #[test]
+    fn words_work_in_any_case_but_say_keeps_its_text() {
+        let mut g = Game::new();
+        assert!(g.run("TIME set Noon").is_ok());
+        assert!(g.run("tp Spawn").is_ok());
+        assert_eq!(g.run("say Hello World").unwrap(), "Hello World");
+    }
+
+    #[test]
+    fn a_block_on_the_player_lifts_them_out() {
+        let mut g = Game::new();
+        let feet = g.player.feet();
+        g.run(&format!("setblock {} {} {} stone", feet.x.floor(), feet.y.floor(), feet.z.floor())).unwrap();
+        assert!(!g.terrain.world.collides(g.player.feet(), STAND_HEIGHT), "stuck inside stone");
+        g.run("fill ~-2 ~-1 ~-2 ~2 ~3 ~2 stone").unwrap();
+        assert!(!g.terrain.world.collides(g.player.feet(), STAND_HEIGHT), "stuck after fill");
     }
 }

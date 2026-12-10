@@ -212,12 +212,16 @@ const LAYER_BUDGET: usize = 240;
 impl Layout {
     pub fn new(blocks: &[BlockType]) -> Self {
         let (mut first, mut variants, mut filled, mut total) = (Vec::new(), Vec::new(), Vec::new(), 0);
+        // Layers the blocks after this one need at least (leaves have two sets).
+        let mut after = vec![0; blocks.len() + 1];
+        for row in (0..blocks.len()).rev() {
+            after[row] = after[row + 1] + 3 * (1 + (blocks[row].pattern == LEAVES) as usize);
+        }
         for (row, block) in blocks.iter().enumerate() {
             let sets = 1 + (block.pattern == LEAVES) as usize;
-            let left = blocks.len() - row - 1;
             let wanted = if block.pattern == WATER { 1 } else { VARIANTS };
             // Keep room for one variant of every block still to come.
-            let room = LAYER_BUDGET.saturating_sub(total + left * 3) / (3 * sets);
+            let room = LAYER_BUDGET.saturating_sub(total + after[row + 1]) / (3 * sets);
             let count = wanted.min(room.max(1));
             first.push(total);
             filled.push(sets == 2);
@@ -430,7 +434,8 @@ struct Mesher<'a> {
     cells: Cells,
     blocks: &'a [BlockType],
     layout: Layout,
-    sky: [[i32; 16]; 16],
+    /// Ground height of each column, with one column around the chunk (index = coordinate + 1).
+    sky: [[i32; 18]; 18],
 }
 
 impl Mesher<'_> {
@@ -486,7 +491,7 @@ impl Mesher<'_> {
         }
 
         // Deeper under the ground is darker, but never black.
-        let (sx, sz) = (front.x.clamp(0, 15) as usize, front.z.clamp(0, 15) as usize);
+        let (sx, sz) = ((front.x.clamp(-1, CHUNK) + 1) as usize, (front.z.clamp(-1, CHUNK) + 1) as usize);
         let depth = self.sky[sz][sx] - front.y;
         let daylight = (1.0 - depth.max(0) as f32 / DEPTH_FADE).max(0.3);
 
@@ -533,12 +538,12 @@ impl Mesher<'_> {
 
 /// Meshes in chunk-local coordinates, with neighbouring equal faces merged.
 pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
-    let mut mesher = Mesher { area, cells: Cells::new(area), blocks, layout: Layout::new(blocks), sky: [[0; 16]; 16] };
+    let mut mesher = Mesher { area, cells: Cells::new(area), blocks, layout: Layout::new(blocks), sky: [[0; 18]; 18] };
     let chunk = &area.chunks[4];
-    for z in 0..CHUNK {
-        for x in 0..CHUNK {
-            // Ground blocks daylight; trees do not.
-            mesher.sky[z as usize][x as usize] = (0..chunk.top)
+    for z in -1..=CHUNK {
+        for x in -1..=CHUNK {
+            // Ground blocks daylight; trees do not. The ring around the chunk is the neighbours' ground.
+            mesher.sky[(z + 1) as usize][(x + 1) as usize] = (0..chunk.top)
                 .rev()
                 .find(|&y| {
                     let id = mesher.cells.get(IVec3::new(x, y, z));
@@ -645,7 +650,7 @@ mod tests {
             let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
             chunks[4] = Arc::new(chunk);
             let area = Area { chunks, origin: IVec2::ZERO, tint: NO_TINT };
-            let mesher = Mesher { area: &area, cells: Cells::new(&area), blocks: &blocks, layout: Layout::new(&blocks), sky: [[0; 16]; 16] };
+            let mesher = Mesher { area: &area, cells: Cells::new(&area), blocks: &blocks, layout: Layout::new(&blocks), sky: [[0; 18]; 18] };
             let east = FACES.iter().position(|f| f.0 == [1, 0, 0]).unwrap();
             mesher.face(IVec3::new(4, 5, 4), east).unwrap().layer % 3
         };
@@ -832,5 +837,14 @@ mod tests {
             }
         }
         std::fs::write(std::env::var("YW_ATLAS").unwrap(), out).unwrap();
+    }
+
+    #[test]
+    fn a_cliff_side_at_the_chunk_edge_is_meshed_like_one_inside() {
+        let column = |x: i32| mesh_of(move |c| (0..=12).for_each(|y| c.set(x, y, 8, 3)));
+        // Merging differs with position (painted variants), but nothing may land in the dark part.
+        for x in [0, 8, 15] {
+            assert_eq!(column(x)[3], 0, "column at x={x} has faces in the dark part");
+        }
     }
 }

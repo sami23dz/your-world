@@ -29,6 +29,6 @@ A mod can export these functions (only `init` is required):
 
 Imports from module `game`: `block`, `setting` (init only), `block_id(name)`, `get_block`, `set_block`, `random(x, y, z, salt)`, `seed()`, `log(text)`. Inside `on_break`, `on_place` and `on_tick`, `set_block` asks for a change anywhere in the world (loaded chunks only).
 
-Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. Not reachable by mods yet: items, UI, animations, effects, 3D characters.
+Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. A mod instance can hold at most 32 MB of memory. `set_block` with a block id that does not exist is ignored. Graphics cards allow about 256 texture layers, so `block` returns 0 (refused) once the blocks would need more than 250 (3 layers each, 6 for leaves), about 80 blocks in all. Not reachable by mods yet: items, UI, animations, effects, 3D characters.
 
 A Rust example (ruby ore) is in `mods/rust-template`. See its header for how to build it.
