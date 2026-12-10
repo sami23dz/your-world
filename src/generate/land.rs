@@ -100,6 +100,10 @@ impl Generator {
             Biome::Mountains
         } else if t > 0.1 && m < 0.0 && river.away > 16.0 + speckle(120) * 120.0 {
             Biome::Desert
+        } else if t > 0.18 && m > 0.2 {
+            Biome::Jungle
+        } else if t > 0.18 && m > -0.08 {
+            Biome::Savanna
         } else if t < -0.05 && m > -0.2 {
             Biome::Pines
         } else if m > 0.15 - self.forest * 0.3 {
