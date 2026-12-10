@@ -428,8 +428,10 @@ impl Generator {
 
     /// Pines take over gradually as the climate cools.
     fn is_pine(&self, biome: Biome, x: i32, z: i32) -> bool {
-        let share = smooth(0.04, -0.09, self.climate(x as f32, z as f32).0);
-        biome == Biome::Mountains || unit(self.salt(121), x, 0, z) < share
+        let temp = self.climate(x as f32, z as f32).0;
+        let share = smooth(0.04, -0.09, temp);
+        // High slopes are cold, but not in the hot south.
+        (biome == Biome::Mountains && temp < 0.2) || unit(self.salt(121), x, 0, z) < share
     }
 
     /// The trees of one size class rooted in `min..max` (blocks, x and z), each as a few
@@ -826,6 +828,13 @@ mod tests {
         }
         let share = land as f32 / total as f32;
         assert!((0.25..0.6).contains(&share), "land share {share}");
+    }
+
+    #[test]
+    fn north_is_cold_and_south_is_hot() {
+        let g = Generator::new(7, &crate::mods::base_mod().unwrap()).with_recipe(LATEST);
+        let mean = |z: i32| (-20..20).map(|i| g.climate(i as f32 * 400.0, z as f32).0).sum::<f32>() / 40.0;
+        assert!(mean(-9000) < mean(0) - 0.2 && mean(0) < mean(9000) - 0.2);
     }
 
     #[test]
