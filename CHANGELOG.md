@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Texture layers: the game reads the graphics card's real layer limit (256 or more, up to 496) instead of always assuming 256, so mods get more room on phones that allow it (C2, asked by Sami).
 - Every tree type has its own log and leaf blocks with real-life colours: oak, birch (white bark), spruce, acacia, jungle (C3, asked by Sami).
 - Savanna has its own tree: a slim leaning acacia under a wide flat umbrella, near and far (C3, asked by Sami).
 - More bug-hunt fixes: held stick/buttons and the break crack are released when the console or a menu opens; HUD pieces saved off-screen come back on screen; a damaged save time no longer breaks the sky; settings are written when the app is closed or put away (C2).

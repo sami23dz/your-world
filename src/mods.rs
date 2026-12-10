@@ -32,8 +32,7 @@ const INIT_FUEL: u64 = 50_000_000;
 const CHUNK_FUEL: u64 = 20_000_000;
 const EVENT_FUEL: u64 = 2_000_000;
 const MAX_QUEUED: usize = 4096;
-/// Graphics cards allow about 256 texture layers; each block needs 3 (leaves 6) even with one painting.
-const MAX_LAYERS: usize = 250;
+/// Each block needs 3 texture layers (leaves 6) even with one painting; the card allows `layer_limit()`.
 
 fn min_layers(pattern: u32) -> usize {
     3 * (1 + (pattern == LEAVES) as usize)
@@ -232,7 +231,7 @@ fn linker(engine: &Engine) -> Result<Linker<Host>, Error> {
                 Some(name)
                     if !host.frozen
                         && host.blocks.len() < 255
-                        && host.blocks.iter().map(|b| min_layers(b.pattern)).sum::<usize>() + min_layers(pattern) <= MAX_LAYERS =>
+                        && host.blocks.iter().map(|b| min_layers(b.pattern)).sum::<usize>() + min_layers(pattern) <= crate::render::layer_limit() - 6 =>
                 {
                     host.blocks.push(BlockType { name, top, side, bottom, pattern, custom: None });
                     host.blocks.len() as u32
