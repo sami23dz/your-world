@@ -4,7 +4,7 @@ Textures are 16x16 pixel art painted by code in `src/render.rs` (`pixel`), in a 
 
 **Variants.** Each block and face has 8 variants: 4 paintings (different seeds), and the same 4 turned 90 degrees (top and bottom faces) or mirrored (sides). The mesher picks the variant from the block's world position and face (`variant_of`), so it is the same every time and neighbours differ. Faces of different variants do not merge, so flat ground costs more triangles: 7,893 to 9,953 vertices per chunk (+26%) on seed 42. Water has one variant so it still merges. Mod textures are not turned or mirrored.
 
-**Layers.** `Layout` gives each block's texture layers (variant * 3 + face, leaves have a second set with holes filled). Graphics cards allow about 256 layers, so `LAYER_BUDGET` is 240; blocks past the budget get one variant. The shader is unchanged: it reads the layer number from the mesh.
+**Layers.** `Layout` gives each block's texture layers (variant * 3 + face, leaves have a second set with holes filled). The card's real limit (`max_texture_array_layers`, 256 is guaranteed, many phones allow 2048) is read once at start by `detect_layer_limit` and capped at 496 (vertex data and the far-land code hold a layer in 9 bits); the budget is 16 below it (240 on a 256 card). Blocks past the budget get one variant. The same limit caps how many blocks a mod may add. The shader is unchanged: it reads the layer number from the mesh.
 
 Grass sides show the colour of the block named "dirt" under a ragged green fringe.
 

@@ -71,6 +71,7 @@ pub fn main() {
         .init_resource::<controls::Editing>()
         .init_resource::<controls::Intent>()
         .init_resource::<controls::Fingers>()
+        .add_systems(PreStartup, render::detect_layer_limit)
         .add_systems(Startup, (player::setup, player::load_world, sky::spawn, lighting::spawn, particles::spawn, worlds_ui::dev_screen).chain())
         .add_observer(menu::activate)
         .add_observer(settings_ui::press)

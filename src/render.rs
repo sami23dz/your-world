@@ -1,8 +1,12 @@
 //! 16x16 placeholder textures and chunk meshes.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use bevy::{
+    render::renderer::RenderDevice,
     asset::RenderAssetUsages,
     image::ImageSampler,
     mesh::{Indices, PrimitiveTopology},
@@ -211,10 +215,33 @@ pub struct Layout {
     pub total: usize,
 }
 
-const LAYER_BUDGET: usize = 240;
+/// How many texture layers the graphics card allows; set once at start from the card.
+static LAYER_LIMIT: AtomicUsize = AtomicUsize::new(256);
+/// The vertex data and the far-land code hold a layer in 9 bits, so never go past this.
+const LAYER_CAP: usize = 496;
+
+pub fn layer_limit() -> usize {
+    LAYER_LIMIT.load(Ordering::Relaxed)
+}
+
+/// Reads what the card allows (256 is guaranteed; many phones allow far more). Runs before
+/// any world loads, because every mesh and the texture itself must agree on one layout.
+pub fn detect_layer_limit(device: Option<Res<RenderDevice>>) {
+    let card = device.map_or(256, |d| d.limits().max_texture_array_layers as usize);
+    let limit = card.clamp(256, LAYER_CAP);
+    LAYER_LIMIT.store(limit, Ordering::Relaxed);
+    info!("Texture layers: the card allows {card}, using up to {limit}");
+}
 
 impl Layout {
     pub fn new(blocks: &[BlockType]) -> Self {
+        // A few layers stay free below what the card allows.
+        Self::with_budget(blocks, layer_limit() - 16)
+    }
+}
+
+impl Layout {
+    pub fn with_budget(blocks: &[BlockType], budget: usize) -> Self {
         let (mut first, mut variants, mut filled, mut total) = (Vec::new(), Vec::new(), Vec::new(), 0);
         // Layers the blocks after this one need at least (leaves have two sets).
         let mut after = vec![0; blocks.len() + 1];
@@ -231,7 +258,7 @@ impl Layout {
                 _ => VARIANTS,
             };
             // Keep room for one variant of every block still to come.
-            let room = LAYER_BUDGET.saturating_sub(total + after[row + 1]) / (3 * sets);
+            let room = budget.saturating_sub(total + after[row + 1]) / (3 * sets);
             let count = wanted.min(room.max(1));
             first.push(total);
             filled.push(sets == 2);
@@ -856,5 +883,17 @@ mod tests {
         for x in [0, 8, 15] {
             assert_eq!(column(x)[3], 0, "column at x={x} has faces in the dark part");
         }
+    }
+
+    #[test]
+    fn a_bigger_card_gives_more_room() {
+        let mut blocks = crate::mods::base_mod().unwrap().blocks;
+        let extra = blocks[2].clone();
+        blocks.extend(std::iter::repeat_n(extra, 60));
+        let small = Layout::with_budget(&blocks, 240);
+        let big = Layout::with_budget(&blocks, 480);
+        assert!(small.total <= 256 + 3 * 60 && big.total <= 496);
+        assert!(big.total > small.total, "a bigger budget should be used");
+        // Real mod blocks (see mods.rs) are refused before the layout can overflow the card.
     }
 }
