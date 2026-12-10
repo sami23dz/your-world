@@ -5,15 +5,23 @@ use super::{Biome, Column, Generator, smooth};
 use crate::noise::{fbm, noise2, unit};
 use crate::world::HEIGHT;
 
+/// Blocks from the start to the pole (north) and the tropics (south).
+const LATITUDE: f32 = 12000.0;
 /// Moves the coast: lower means more ocean.
 const CONTINENT_SHIFT: f32 = -0.14;
 /// How many blocks the middle of a continent stands above its coast.
 const INLAND_RISE: f32 = 20.0;
 
 impl Generator {
-    /// Temperature and moisture, roughly -0.5..0.5.
+    /// Temperature and moisture, roughly -0.6..0.6. North (negative z) is cold and south is
+    /// hot, mild around the start; coasts are wetter and continent interiors drier.
     pub(super) fn climate(&self, x: f32, z: f32) -> (f32, f32) {
-        (fbm(self.salt(101), x / 1700.0, z / 1700.0, 3), fbm(self.salt(102), x / 1200.0, z / 1200.0, 3))
+        let latitude = (z / LATITUDE).clamp(-1.0, 1.0) * 0.55;
+        let coast = 1.0 - smooth(0.0, 0.6, self.continent(x, z));
+        (
+            latitude + fbm(self.salt(101), x / 1700.0, z / 1700.0, 3) * 0.7,
+            fbm(self.salt(102), x / 1200.0, z / 1200.0, 3) + coast * 0.15 - 0.05,
+        )
     }
 
     fn warp(&self, fx: f32, fz: f32) -> (f32, f32) {
