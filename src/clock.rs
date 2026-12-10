@@ -25,7 +25,10 @@ fn smooth(from: f32, to: f32, x: f32) -> f32 {
 
 impl Clock {
     pub fn new(time: f32, day_length: f32) -> Self {
-        Clock { time: time.rem_euclid(1.0), day_length: day_length.clamp(10.0, 86_400.0) }
+        // A damaged save or a bad value must not leave the sky stuck on NaN for good.
+        let time = if time.is_finite() { time.rem_euclid(1.0) } else { START_TIME };
+        let day_length = if day_length.is_finite() { day_length.clamp(10.0, 86_400.0) } else { 600.0 };
+        Clock { time, day_length }
     }
 
     pub fn advance(&mut self, seconds: f32) {
@@ -179,5 +182,13 @@ mod tests {
         assert!(clock.time < 0.001 || clock.time > 0.999, "{}", clock.time);
         clock.advance(300.0);
         assert!((clock.time - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn nonsense_values_give_a_normal_clock() {
+        let mut clock = Clock::new(f32::NAN, f32::INFINITY);
+        clock.advance(10.0);
+        assert!(clock.time.is_finite() && clock.sun().is_finite() && clock.day_length == 600.0);
+        assert!(Clock::new(f32::NEG_INFINITY, 600.0).time.is_finite());
     }
 }

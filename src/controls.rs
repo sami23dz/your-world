@@ -85,6 +85,17 @@ fn role_for(point: Vec2, screen: Vec2, slots: usize, layout: &HudLayout) -> Opti
     Some(Role::Look)
 }
 
+/// While play is paused (console, menus, HUD editor) nothing may stay held: the stick, the
+/// buttons and a half-made crack would otherwise wait there and carry on when play resumes.
+pub fn release_input(mut intent: ResMut<Intent>, mut fingers: ResMut<Fingers>, mut cracking: ResMut<crate::breaking::Cracking>) {
+    intent.movement = Vec2::ZERO;
+    intent.look = Vec2::ZERO;
+    intent.held = [false; 5];
+    intent.pressed = [false; 5];
+    fingers.0.clear();
+    cracking.reset();
+}
+
 pub fn read_input(
     touches: Res<Touches>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -321,5 +332,24 @@ mod tests {
         assert!(matches!(role_for(Vec2::new(100.0, 280.0), screen, 5, &layout), Some(Role::Button(Action::Jump))));
         // Where the stick used to be is now just looking around.
         assert!(matches!(role_for(Vec2::new(200.0, 281.0), screen, 5, &layout), Some(Role::Look)));
+    }
+
+    #[test]
+    fn pausing_lets_go_of_everything() {
+        let mut app = App::new();
+        app.init_resource::<Intent>().init_resource::<Fingers>().init_resource::<crate::breaking::Cracking>();
+        app.add_systems(Update, release_input);
+        {
+            let mut intent = app.world_mut().resource_mut::<Intent>();
+            intent.movement = Vec2::new(0.5, 1.0);
+            intent.held = [true; 5];
+            app.world_mut().resource_mut::<Fingers>().0.push((1, Role::Stick));
+            app.world_mut().resource_mut::<crate::breaking::Cracking>().time = 1.0;
+        }
+        app.update();
+        let intent = app.world().resource::<Intent>();
+        assert_eq!((intent.movement, intent.held), (Vec2::ZERO, [false; 5]));
+        assert!(app.world().resource::<Fingers>().0.is_empty());
+        assert_eq!(app.world().resource::<crate::breaking::Cracking>().time, 0.0);
     }
 }

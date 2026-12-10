@@ -68,7 +68,8 @@ impl Plugin for ConsolePlugin {
             .insert_resource(CommandRegistry::builtin())
             .add_systems(Startup, spawn)
             .add_observer(pressed)
-            .add_systems(Update, (keys, run.run_if(asked), suggestions, sync).chain());
+            .add_systems(Update, (keys, run.run_if(asked), suggestions, sync).chain())
+            .add_systems(Update, crate::controls::release_input.run_if(not(crate::menu::playing)));
     }
 }
 

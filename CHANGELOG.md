@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- More bug-hunt fixes: held stick/buttons and the break crack are released when the console or a menu opens; HUD pieces saved off-screen come back on screen; a damaged save time no longer breaks the sky; settings are written when the app is closed or put away (C2).
 - Bug fixes from the bug hunt: commands no longer crash on non-English letters or freeze on huge /fill, /clone, /tp; a block placed on you lifts you out; a typo keeps its text; mods are capped at 32 MB and at the texture layer limit and cannot write unknown block ids; cliff faces at chunk edges are no longer shaded as deep underground (C2, bug hunt).
 - Two new biomes in the hot south: savanna (golden grass, a few lone trees) and jungle (deep green, dense trees with many giants) (C3, asked by Sami).
 - Climate by latitude: cold north, hot south, mild around the start; wetter coasts and drier inland; hot mountains no longer have pines (C3, asked by Sami).
