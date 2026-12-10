@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy::{app::AppExit, prelude::*, window::AppLifecycle};
 
 pub use crate::stream::{MAX_VIEW, MIN_VIEW};
 
@@ -120,17 +120,24 @@ impl HudLayout {
         BASE_RADIUS[piece] * self.items[piece].scale
     }
 
+    /// Where the piece is on this screen. A layout made on a bigger screen (or before turning
+    /// the phone) is pulled back inside the window here, without changing what is saved.
     pub fn center(&self, piece: usize, screen: Vec2) -> Vec2 {
         let o = self.items[piece].offset;
-        if piece == 0 { Vec2::new(o.x, screen.y - o.y) } else { screen - o }
+        self.on_screen(piece, if piece == 0 { Vec2::new(o.x, screen.y - o.y) } else { screen - o }, screen)
+    }
+
+    /// The point closest to `center` where the whole piece is still on screen.
+    fn on_screen(&self, piece: usize, center: Vec2, screen: Vec2) -> Vec2 {
+        let r = self.radius(piece);
+        let low = TOP_MARGIN + r;
+        let high = (screen.y - r).max(low);
+        Vec2::new(center.x.clamp(r, (screen.x - r).max(r)), center.y.clamp(low, high))
     }
 
     /// Moves a piece so its center is as close to `center` as the screen allows.
     pub fn move_to(&mut self, piece: usize, center: Vec2, screen: Vec2) {
-        let r = self.radius(piece);
-        let low = TOP_MARGIN + r;
-        let high = (screen.y - r).max(low);
-        let center = Vec2::new(center.x.clamp(r, (screen.x - r).max(r)), center.y.clamp(low, high));
+        let center = self.on_screen(piece, center, screen);
         self.items[piece].offset = if piece == 0 { Vec2::new(center.x, screen.y - center.y) } else { screen - center };
     }
 
@@ -247,7 +254,17 @@ pub fn save_settings(
     settings: Res<Settings>,
     mut waiting: Local<Option<f32>>,
     mut first: Local<bool>,
+    mut exits: MessageReader<AppExit>,
+    mut lifecycle: MessageReader<AppLifecycle>,
 ) {
+    // Leaving or pausing the app must not lose a change made a moment ago.
+    let leaving = exits.read().count() > 0 || lifecycle.read().any(|e| matches!(e, AppLifecycle::WillSuspend | AppLifecycle::Suspended));
+    if leaving && waiting.take().is_some() {
+        if let Err(error) = crate::save::write(&path(), settings.to_text().as_bytes()) {
+            error!("Could not save settings: {error}");
+        }
+        return;
+    }
     if settings.is_changed() {
         // The first frame only reports the settings that were just loaded.
         if std::mem::replace(&mut *first, true) {
@@ -358,5 +375,19 @@ mod tests {
         l.move_to(2, l.center(1, SCREEN) + Vec2::new(30.0, 0.0), SCREEN);
         let at = l.center(2, SCREEN);
         assert_eq!(l.hit(at, SCREEN), Some(2));
+    }
+
+    #[test]
+    fn a_layout_from_a_bigger_screen_is_pulled_back_on_screen() {
+        let mut layout = HudLayout::default();
+        layout.items[3].offset = Vec2::new(3000.0, 3000.0);
+        layout.items[0].offset = Vec2::new(3000.0, 3000.0);
+        let screen = Vec2::new(873.0, 393.0);
+        for piece in 0..PIECES {
+            let (c, r) = (layout.center(piece, screen), layout.radius(piece));
+            assert!(c.x >= r && c.x <= screen.x - r && c.y >= r && c.y <= screen.y - r, "piece {piece} at {c}");
+            assert_eq!(layout.hit(c, screen).is_some(), true);
+        }
+        assert_eq!(layout.items[3].offset, Vec2::new(3000.0, 3000.0), "the saved layout is left alone");
     }
 }
