@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Two new biomes in the hot south: savanna (golden grass, a few lone trees) and jungle (deep green, dense trees with many giants) (C3, asked by Sami).
 - Climate by latitude: cold north, hot south, mild around the start; wetter coasts and drier inland; hot mountains no longer have pines (C3, asked by Sami).
 - Rivers run all the way to the sea across a whole continent (longer limit, and they find a way out of big basins); islands are lower (C3, asked by Sami).
 - World map: continents about 6,000 blocks across with plenty of ocean and islands; land rises gently inland and mountain ranges stand inland. Old worlds change too (C3, asked by Sami).

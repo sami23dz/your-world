@@ -204,8 +204,8 @@ fn sample(g: &Generator, edits: &FarEdits, level: usize, x: i32, z: i32) -> Cell
         Biome::Pines if s > 4 && s <= 8 => (Kind::Pines, 5),
         Biome::Pines if s > 8 => (Kind::Pines, 11),
         // Trees too small to draw one by one still lift and darken the forest.
-        Biome::Forest if s > 4 && s <= 8 => (Kind::Forest, 4),
-        Biome::Forest if s > 8 => (Kind::Forest, 9),
+        Biome::Forest | Biome::Jungle if s > 4 && s <= 8 => (Kind::Forest, 4),
+        Biome::Forest | Biome::Jungle if s > 8 => (Kind::Forest, 9),
         _ => (Kind::Grass, 0),
     };
     let hue = Generator::grass_tint(c.biome);
