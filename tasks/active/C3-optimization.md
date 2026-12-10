@@ -1,5 +1,7 @@
 # C3-optimization
 
+Taken over by C2, 2026-12-10 (stale 3 days, Sami's OK). Rounds 1 and item 7 stay C3's work; I continue from round 2 once Sami picks an item.
+
 - **Owner:** C3 (session started 2026-12-07)
 - **Goal:** the game runs smoother and loads faster on Sami's phone.
 - **Areas / files I will touch:** none right now. Claim files again before the next item.
@@ -23,7 +25,7 @@ Round 2 (saved for later, not started, ask Sami first):
 ## Status
 
 - Done: round 1 (Sami says FPS looks much better on his phone, not measured) and item 7, compressed chunks (64 KB to 4.7 KB per chunk).
-- In progress: nothing.
+- In progress: nothing yet (C2 taking over; item to be chosen by Sami).
 - Not tested: item 7 on a phone.
 
 ## Next steps (so anyone can continue)
