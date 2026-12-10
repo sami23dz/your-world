@@ -367,7 +367,17 @@ fn speed(env: &mut Env, args: &[&str]) -> Reply {
     }
 }
 
-const BIOMES: [Biome; 7] = [Biome::Ocean, Biome::Plains, Biome::Forest, Biome::Mountains, Biome::River, Biome::Pines, Biome::Desert];
+const BIOMES: [Biome; 9] = [
+    Biome::Ocean,
+    Biome::Plains,
+    Biome::Forest,
+    Biome::Mountains,
+    Biome::River,
+    Biome::Pines,
+    Biome::Desert,
+    Biome::Savanna,
+    Biome::Jungle,
+];
 
 fn biome_named(name: &str) -> Option<Biome> {
     BIOMES

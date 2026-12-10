@@ -25,6 +25,8 @@ pub enum Biome {
     River,
     Pines,
     Desert,
+    Savanna,
+    Jungle,
 }
 
 #[derive(Clone, Copy)]
@@ -280,6 +282,8 @@ impl Generator {
         let ratio: [f32; 3] = match biome {
             Biome::Forest => [0.69, 0.87, 0.92],
             Biome::Pines => [0.64, 0.79, 1.24],
+            Biome::Savanna => [1.55, 0.97, 1.11],
+            Biome::Jungle => [0.56, 0.88, 0.79],
             _ => [1.0; 3],
         };
         ratio.map(|c| c.powf(2.2))
@@ -406,6 +410,13 @@ impl Generator {
             (Biome::Pines, Size::House) => 0.8,
             (Biome::Forest, Size::Tower) if !classic => 0.2,
             (Biome::Plains, Size::Tower) if !classic => 0.006,
+            // Savanna: a few lone trees. Jungle: dense, with many giants.
+            (Biome::Savanna, Size::Small) => 0.05,
+            (Biome::Savanna, Size::House) => 0.06,
+            (Biome::Savanna, Size::Tower) => 0.004,
+            (Biome::Jungle, Size::Small) => 0.75,
+            (Biome::Jungle, Size::House) => 0.85,
+            (Biome::Jungle, Size::Tower) => 0.6,
             (Biome::Mountains, Size::Small) if !classic => 0.35,
             (Biome::Mountains, Size::House) if !classic => 0.18,
             (Biome::Forest, Size::Small) => 0.55,
@@ -807,7 +818,7 @@ mod tests {
             }
         }
         eprintln!("{count:?} highest {highest}");
-        assert_eq!(count.len(), 7, "{count:?}");
+        assert_eq!(count.len(), 9, "{count:?}");
         assert!(highest > 230 && highest < HEIGHT - 20, "{highest}");
         for seed in [1, 2, 3, 99] {
             let g = generator(seed).with_recipe(LATEST);
@@ -835,6 +846,16 @@ mod tests {
         let g = Generator::new(7, &crate::mods::base_mod().unwrap()).with_recipe(LATEST);
         let mean = |z: i32| (-20..20).map(|i| g.climate(i as f32 * 400.0, z as f32).0).sum::<f32>() / 40.0;
         assert!(mean(-9000) < mean(0) - 0.2 && mean(0) < mean(9000) - 0.2);
+    }
+
+    #[test]
+    fn the_hot_south_has_savanna_and_jungle() {
+        let g = Generator::new(7, &crate::mods::base_mod().unwrap()).with_recipe(LATEST);
+        let seen = |want: Biome| {
+            (0..60).any(|i| (0..60).any(|j| g.land_column(-6000 + i * 200, j * 200).biome == want))
+        };
+        assert!(seen(Biome::Savanna) && seen(Biome::Jungle));
+        assert!(Generator::grass_tint(Biome::Savanna)[0] > 1.0 && Generator::grass_tint(Biome::Jungle)[0] < 1.0);
     }
 
     #[test]
@@ -1004,6 +1025,8 @@ mod tests {
                     Biome::River => [60.0, 140.0, 220.0],
                     Biome::Pines => [30.0, 85.0, 65.0],
                     Biome::Desert => [230.0, 205.0, 130.0],
+                    Biome::Savanna => [190.0, 180.0, 90.0],
+                    Biome::Jungle => [20.0, 100.0, 40.0],
                 };
                 let light = 1.0 + ((c.height - west.height) as f32 * 0.06).clamp(-0.35, 0.35)
                     + (c.height - 70) as f32 * 0.003;
