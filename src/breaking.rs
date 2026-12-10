@@ -31,12 +31,12 @@ impl GameMode {
 /// Seconds to break a block by hand. Blocks without an entry take a second.
 pub fn seconds(name: &str) -> f32 {
     match name {
-        "leaves" | "pine_leaves" => 0.25,
+        name if name.ends_with("leaves") => 0.25,
         "snow" => 0.3,
         "sand" => 0.45,
         "dirt" => 0.55,
         "grass" => 0.65,
-        "wood" => 1.2,
+        "wood" | "birch_log" | "spruce_log" | "acacia_log" | "jungle_log" => 1.2,
         "stone" => 2.0,
         "water" => 0.0,
         _ => 1.0,

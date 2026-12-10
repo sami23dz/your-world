@@ -1,8 +1,12 @@
 //! 16x16 placeholder textures and chunk meshes.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use bevy::{
+    render::renderer::RenderDevice,
     asset::RenderAssetUsages,
     image::ImageSampler,
     mesh::{Indices, PrimitiveTopology},
@@ -104,9 +108,13 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
             let crack = noise(x / 2, y, seed + 18) > 0.975;
             (base, if crack { 0.84 } else { shade })
         }
-        // Wood: broken upright bark; rings on the cut ends.
-        4 => {
-            if face == 1 {
+        // Wood: broken upright bark; rings on the cut ends. 8 is birch: pale bark with dark dashes.
+        4 | 8 => {
+            if face == 1 && block.pattern == 8 {
+                let dash = noise(y, 0, seed + 61) > 0.55 && noise(x / 3 + y, y, seed + 62) > 0.35;
+                let tone = [0.93, 1.0, 1.04, 0.97][((x + (noise(0, y / 4, seed) * 2.0) as u32) % 4) as usize];
+                if dash { ([52.0, 46.0, 42.0], 1.0) } else { (base, tone) }
+            } else if face == 1 {
                 let strip = [0.76, 1.0, 1.1, 0.9][((x + (noise(0, y / 5, seed) * 1.6) as u32) % 4) as usize];
                 let chip = tone([0.84, 0.95, 1.0, 1.1], x, y, seed + 19, (1, 4), 0.7);
                 (base, strip * chip)
@@ -207,10 +215,33 @@ pub struct Layout {
     pub total: usize,
 }
 
-const LAYER_BUDGET: usize = 240;
+/// How many texture layers the graphics card allows; set once at start from the card.
+static LAYER_LIMIT: AtomicUsize = AtomicUsize::new(256);
+/// The vertex data and the far-land code hold a layer in 9 bits, so never go past this.
+const LAYER_CAP: usize = 496;
+
+pub fn layer_limit() -> usize {
+    LAYER_LIMIT.load(Ordering::Relaxed)
+}
+
+/// Reads what the card allows (256 is guaranteed; many phones allow far more). Runs before
+/// any world loads, because every mesh and the texture itself must agree on one layout.
+pub fn detect_layer_limit(device: Option<Res<RenderDevice>>) {
+    let card = device.map_or(256, |d| d.limits().max_texture_array_layers as usize);
+    let limit = card.clamp(256, LAYER_CAP);
+    LAYER_LIMIT.store(limit, Ordering::Relaxed);
+    info!("Texture layers: the card allows {card}, using up to {limit}");
+}
 
 impl Layout {
     pub fn new(blocks: &[BlockType]) -> Self {
+        // A few layers stay free below what the card allows.
+        Self::with_budget(blocks, layer_limit() - 16)
+    }
+}
+
+impl Layout {
+    pub fn with_budget(blocks: &[BlockType], budget: usize) -> Self {
         let (mut first, mut variants, mut filled, mut total) = (Vec::new(), Vec::new(), Vec::new(), 0);
         // Layers the blocks after this one need at least (leaves have two sets).
         let mut after = vec![0; blocks.len() + 1];
@@ -219,9 +250,10 @@ impl Layout {
         }
         for (row, block) in blocks.iter().enumerate() {
             let sets = 1 + (block.pattern == LEAVES) as usize;
-            let wanted = if block.pattern == WATER { 1 } else { VARIANTS };
+            // One painting per face: the shader turns and flips it per block, so blocks differ without more layers.
+            let wanted = 1;
             // Keep room for one variant of every block still to come.
-            let room = LAYER_BUDGET.saturating_sub(total + after[row + 1]) / (3 * sets);
+            let room = budget.saturating_sub(total + after[row + 1]) / (3 * sets);
             let count = wanted.min(room.max(1));
             first.push(total);
             filled.push(sets == 2);
@@ -343,6 +375,22 @@ fn variant_of(p: IVec3, column: u32) -> usize {
     ((n ^ (n >> 15)) >> 8) as usize % VARIANTS
 }
 
+/// How one block turns and flips its picture: 0 leaves it, else 1 + flip * 4 + quarter turns,
+/// chosen by where the block is. Grass sides keep upright (flip only) and bark keeps its grain
+/// (flip or half turn).
+fn turn_of(world: IVec3, column: u32, side: bool, pattern: Option<u32>) -> u8 {
+    let v = variant_of(world, column) as u8;
+    let (flip, mut quarters) = (v / 4, v % 4);
+    if side {
+        match pattern {
+            Some(GRASS) => quarters = 0,
+            Some(4 | 8) => quarters &= 2,
+            _ => {}
+        }
+    }
+    1 + flip * 4 + quarters
+}
+
 /// How open a face corner is: 0 (tucked in) to 3 (fully open).
 fn corner_openness(a: bool, b: bool, diagonal: bool) -> usize {
     if a && b { 0 } else { 3 - a as usize - b as usize - diagonal as usize }
@@ -393,6 +441,8 @@ struct Face {
     lowered: bool,
     /// Grass takes the colour of its place.
     tinted: bool,
+    /// How the picture is turned: 0 not at all, else 1 + (flip * 4 + quarter turns).
+    turn: u8,
 }
 
 impl Face {
@@ -515,7 +565,8 @@ impl Mesher<'_> {
         // On a one-block step the turf runs down the side, so hillsides stay green.
         let turf = pattern == Some(GRASS) && n.y == 0 && self.cells.get(front - IVec3::Y) == id;
         let column = if turf { 0 } else { column };
-        let layer = self.layout.layer(id as usize - 1, column as usize, variant_of(world, column), buried);
+        let layer = self.layout.layer(id as usize - 1, column as usize, 0, buried);
+        let turn = if water { 0 } else { turn_of(world, column, n.y == 0, pattern) };
         let part = if water {
             WATERY
         } else if leaf && !buried {
@@ -532,6 +583,7 @@ impl Mesher<'_> {
             // The water surface sits a little below the block edge.
             lowered: water && self.cells.get(cell + IVec3::Y) != id,
             tinted: pattern == Some(GRASS),
+            turn,
         })
     }
 }
@@ -547,7 +599,7 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
                 .rev()
                 .find(|&y| {
                     let id = mesher.cells.get(IVec3::new(x, y, z));
-                    mesher.solid(id) && mesher.pattern(id) != Some(4)
+                    mesher.solid(id) && !matches!(mesher.pattern(id), Some(4 | 8))
                 })
                 .unwrap_or(0);
         }
@@ -613,10 +665,10 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
                         if face.tinted {
                             // The shader keeps the tint to the green parts and reads the plain shade from here.
                             let t = tint_at(&area.tint, position.x, position.z);
-                            part.layers.push([face.layer as f32, 1.0 + l]);
+                            part.layers.push([face.layer as f32 + face.turn as f32 * 1024.0, 1.0 + l]);
                             part.colors.push([l * t[0], l * t[1], l * t[2], 1.0]);
                         } else {
-                            part.layers.push([face.layer as f32, 0.0]);
+                            part.layers.push([face.layer as f32 + face.turn as f32 * 1024.0, 0.0]);
                             part.colors.push([l, l, l, 1.0]);
                         }
                     }
@@ -720,18 +772,20 @@ mod tests {
     }
 
     #[test]
-    fn variants_differ_from_each_other() {
-        let blocks = crate::mods::base_mod().unwrap().blocks;
-        let stone = blocks.iter().position(|b| b.name == "stone").unwrap();
-        let image = layers(&blocks);
-        let data = image.data.unwrap();
-        let layout = Layout::new(&blocks);
-        let tile = |variant: usize| {
-            let at = layout.layer(stone, 0, variant, false) * (TILE * TILE * 4) as usize;
-            data[at..at + (TILE * TILE * 4) as usize].to_vec()
-        };
-        assert_ne!(tile(0), tile(1));
-        assert_ne!(tile(0), tile(4));
+    fn blocks_turn_their_picture_but_keep_grain_and_turf_upright() {
+        let (mut seen_top, mut seen_log) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for x in 0..40 {
+            for z in 0..40 {
+                let at = IVec3::new(x, 70, z);
+                seen_top.insert(turn_of(at, 0, false, Some(0)));
+                let log = turn_of(at, 1, true, Some(4));
+                assert_eq!((log - 1) % 4 % 2, 0, "bark must not turn a quarter");
+                seen_log.insert(log);
+                assert_eq!((turn_of(at, 1, true, Some(GRASS)) - 1) % 4, 0, "turf must stay upright");
+            }
+        }
+        assert_eq!(seen_top.len(), 8, "flat faces use every turn and flip");
+        assert_eq!(seen_log.len(), 4, "bark: flip or half turn");
     }
 
     #[test]
@@ -846,5 +900,14 @@ mod tests {
         for x in [0, 8, 15] {
             assert_eq!(column(x)[3], 0, "column at x={x} has faces in the dark part");
         }
+    }
+
+    #[test]
+    fn many_blocks_fit_with_one_painting_each() {
+        let mut blocks = crate::mods::base_mod().unwrap().blocks;
+        let extra = blocks[2].clone();
+        blocks.extend(std::iter::repeat_n(extra, 50));
+        let layout = Layout::with_budget(&blocks, 240);
+        assert!(layout.total <= 240, "{} layers", layout.total);
     }
 }

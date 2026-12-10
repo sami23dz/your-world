@@ -43,7 +43,7 @@ pub struct TreeBox {
     pub min: Vec3,
     pub max: Vec3,
     pub leaves: bool,
-    pub pine: bool,
+    pub species: Species,
 }
 
 /// Size classes of trees, as in `SIZES`.
@@ -55,12 +55,11 @@ pub const TOWER: usize = 2;
 pub struct Generator {
     pub seed: u64,
     recipe: u32,
-    pine_leaves: u8,
+    /// Log and leaf block of each `Species`.
+    species_blocks: [(u8, u8); 5],
     grass: u8,
     dirt: u8,
     stone: u8,
-    wood: u8,
-    leaves: u8,
     sand: u8,
     water: u8,
     snow: u8,
@@ -99,6 +98,32 @@ fn smooth(from: f32, to: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Which kind of tree grows at a spot. Each has its own log and leaf blocks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Species {
+    Oak,
+    /// Spruce and pine.
+    Pine,
+    Acacia,
+    Birch,
+    Jungle,
+}
+
+impl Species {
+    pub const ALL: [Species; 5] = [Species::Oak, Species::Pine, Species::Acacia, Species::Birch, Species::Jungle];
+
+    /// Names of the log and leaf blocks.
+    pub fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Species::Oak => ("wood", "leaves"),
+            Species::Pine => ("spruce_log", "pine_leaves"),
+            Species::Acacia => ("acacia_log", "acacia_leaves"),
+            Species::Birch => ("birch_log", "birch_leaves"),
+            Species::Jungle => ("jungle_log", "jungle_leaves"),
+        }
+    }
+}
+
 /// Size classes: grid spacing, chance, and how far a tree can reach sideways.
 #[derive(Clone, Copy, PartialEq)]
 enum Size {
@@ -122,12 +147,15 @@ impl Generator {
         Generator {
             seed,
             recipe: CLASSIC,
-            pine_leaves: mods.id("pine_leaves"),
+            species_blocks: Species::ALL.map(|s| {
+                let (log, leaves) = s.names();
+                // A mod that lacks a tree's blocks gets oak instead of air.
+                let or_oak = |name: &str, oak: &str| Some(mods.id(name)).filter(|&id| id != 0).unwrap_or_else(|| mods.id(oak));
+                (or_oak(log, "wood"), or_oak(leaves, "leaves"))
+            }),
             grass: mods.id("grass"),
             dirt: mods.id("dirt"),
             stone: mods.id("stone"),
-            wood: mods.id("wood"),
-            leaves: mods.id("leaves"),
             sand: mods.id("sand"),
             water: mods.id("water"),
             snow: mods.id("snow"),
@@ -308,8 +336,11 @@ impl Generator {
     }
 
     /// Block ids of leaves, which the horizon looks past when it reads the ground.
-    pub fn foliage_ids(&self) -> [u8; 2] {
-        [self.leaves, self.pine_leaves]
+    pub fn foliage_ids(&self) -> Vec<u8> {
+        let mut ids: Vec<u8> = self.species_blocks.iter().map(|b| b.1).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     /// Above this height a summit is snow all through, cliffs included.
@@ -398,7 +429,7 @@ impl Generator {
     }
 
     /// The tree rooted in one grid square of a size class, if any.
-    fn tree_in(&self, class: usize, gx: i32, gz: i32) -> Option<(IVec3, bool)> {
+    fn tree_in(&self, class: usize, gx: i32, gz: i32) -> Option<(IVec3, Species)> {
         let (size, spacing, _) = SIZES[class];
         let salt = self.salt(40 + class as u64);
         let jitter = |n| (unit(salt, gx, n, gz) * spacing as f32 * 0.7) as i32;
@@ -411,8 +442,8 @@ impl Generator {
             (Biome::Forest, Size::Tower) if !classic => 0.2,
             (Biome::Plains, Size::Tower) if !classic => 0.006,
             // Savanna: a few lone trees. Jungle: dense, with many giants.
-            (Biome::Savanna, Size::Small) => 0.05,
-            (Biome::Savanna, Size::House) => 0.06,
+            (Biome::Savanna, Size::Small) => 0.07,
+            (Biome::Savanna, Size::House) => 0.08,
             (Biome::Savanna, Size::Tower) => 0.004,
             (Biome::Jungle, Size::Small) => 0.75,
             (Biome::Jungle, Size::House) => 0.85,
@@ -434,10 +465,36 @@ impl Generator {
         // No trees hovering over a cave mouth.
         let dry = dry && column.water <= column.height;
         (dry && unit(salt, gx, 0, gz) < chance * self.trees && !self.cave(x, column.height, z, column))
-            .then(|| (base, !classic && size != Size::Tower && self.is_pine(column.biome, x, z)))
+            .then(|| {
+                let species = if classic {
+                    Species::Oak
+                } else if column.biome == Biome::Jungle {
+                    Species::Jungle
+                } else if column.biome == Biome::Savanna && size != Size::Tower {
+                    Species::Acacia
+                } else if size != Size::Tower && self.is_pine(column.biome, x, z) {
+                    Species::Pine
+                } else if self.is_birch(column.biome, x, z) {
+                    Species::Birch
+                } else {
+                    Species::Oak
+                };
+                (base, species)
+            })
     }
 
     /// Pines take over gradually as the climate cools.
+    /// Birches grow in groves: a few among the oaks of the plains, many in the forest.
+    fn is_birch(&self, biome: Biome, x: i32, z: i32) -> bool {
+        let base = match biome {
+            Biome::Plains => 0.05,
+            Biome::Forest => 0.1,
+            _ => return false,
+        };
+        let grove = smooth(-0.1, 0.35, fbm(self.salt(160), x as f32 / 90.0, z as f32 / 90.0, 2));
+        unit(self.salt(161), x, 0, z) < base + grove * if biome == Biome::Forest { 0.6 } else { 0.4 }
+    }
+
     fn is_pine(&self, biome: Biome, x: i32, z: i32) -> bool {
         let temp = self.climate(x as f32, z as f32).0;
         let share = smooth(0.04, -0.09, temp);
@@ -455,7 +512,8 @@ impl Generator {
         let mut boxes = Vec::new();
         for gz in first.y..=last.y {
             for gx in first.x..=last.x {
-                let Some((base, pine)) = self.tree_in(class, gx, gz) else { continue };
+                let Some((base, species)) = self.tree_in(class, gx, gz) else { continue };
+                let pine = species == Species::Pine;
                 if base.x < min.x || base.x >= max.x || base.z < min.y || base.z >= max.y {
                     continue;
                 }
@@ -467,9 +525,15 @@ impl Generator {
                         min: Vec3::new(center.x - half, foot.y + low, center.z - half),
                         max: Vec3::new(center.x + half, foot.y + high, center.z + half),
                         leaves,
-                        pine: leaves && pine,
+                        species,
                     });
                 };
+                if species == Species::Acacia {
+                    let (height, wide) = acacia_size(class, random);
+                    put(foot, 0.5, 0.0, height, false);
+                    put(foot + Vec3::Y * 0.0, wide, height - 0.5, height + 1.5, true);
+                    continue;
+                }
                 if pine {
                     let (height, wide) = pine_size(class, random);
                     put(foot, if class == SMALL { 0.5 } else { 1.0 }, 0.0, height * 0.3, false);
@@ -519,12 +583,14 @@ impl Generator {
             let last = (origin + CHUNK + reach).map(|v| v.div_euclid(spacing));
             for gz in first.y..=last.y {
                 for gx in first.x..=last.x {
-                    let Some((base, pine)) = self.tree_in(class, gx, gz) else { continue };
-                    let leaves = if pine { self.pine_leaves } else { self.leaves };
-                    let mut brush = Brush { chunk, origin, wood: self.wood, leaves };
+                    let Some((base, species)) = self.tree_in(class, gx, gz) else { continue };
+                    let pine = species == Species::Pine;
+                    let (wood, leaves) = self.species_blocks[species as usize];
+                    let mut brush = Brush { chunk, origin, wood, leaves };
                     let random = hash(self.salt(60), base.x, class as i32, base.z);
                     match size {
                         _ if pine => brush.pine(base, class, random),
+                        _ if species == Species::Acacia => brush.acacia(base, class, random),
                         Size::Small if self.recipe != CLASSIC => brush.oak(base, random),
                         Size::Small => brush.small(base, random),
                         Size::House => brush.spreading(base, random),
@@ -563,6 +629,12 @@ impl Generator {
         }
         fallback.unwrap_or(IVec3::new(start.x, self.sea + 1, start.y))
     }
+}
+
+/// Height and umbrella radius of an acacia.
+fn acacia_size(class: usize, random: u64) -> (f32, f32) {
+    let (a, b) = (unit(random, 91, 0, 0), unit(random, 92, 0, 0));
+    if class == SMALL { (5.0 + a * 2.5, 3.4 + b) } else { (9.0 + a * 4.0, 5.5 + b * 1.5) }
 }
 
 /// Height and widest radius of a conifer.
@@ -637,6 +709,28 @@ impl Brush<'_> {
             self.blob(foot + Vec3::Y * (y as f32 + 0.5), Vec3::new(radius, 0.5, radius), self.leaves, 0);
         }
         self.blob(foot + Vec3::Y * (high as f32 + 1.5), Vec3::new(0.5, 1.0, 0.5), self.leaves, 0);
+    }
+
+    /// A savanna tree: a slim leaning trunk under a wide, thin, flat umbrella of leaves.
+    fn acacia(&mut self, base: IVec3, class: usize, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        let (height, wide) = acacia_size(class, random);
+        let angle = r(1) * std::f32::consts::TAU;
+        let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let top = foot + dir * (1.0 + r(3) * 2.0) + Vec3::Y * height;
+        let thick = if class == SMALL { 0.6 } else { 1.0 };
+        self.limb(foot - Vec3::Y, foot + dir * 0.3 + Vec3::Y * height * 0.6, top, thick, thick * 0.7);
+        self.blob(top + Vec3::Y * 0.4, Vec3::new(wide, 0.9, wide), self.leaves, random | 1);
+        self.blob(top + Vec3::Y * 1.3, Vec3::new(wide * 0.6, 0.7, wide * 0.6), self.leaves, random | 1);
+        if class != SMALL {
+            // A second, lower arm with its own umbrella.
+            let fork = foot + dir * 0.6 + Vec3::Y * height * 0.65;
+            let out = -dir * (3.0 + r(6) * 2.0);
+            let tip = fork + out + Vec3::Y * 3.0;
+            self.limb(fork, fork + out * 0.5, tip, 0.7, 0.6);
+            self.blob(tip + Vec3::Y * 0.4, Vec3::new(wide * 0.7, 0.8, wide * 0.7), self.leaves, random.wrapping_add(1) | 1);
+        }
     }
 
     /// A young broadleaf: a straight trunk under a round head.
@@ -884,7 +978,8 @@ mod tests {
         };
         assert!(has(find(Biome::Desert), g.sand));
         let cold = find(Biome::Pines);
-        assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), g.pine_leaves) || has(cold + IVec2::new(0, d), g.pine_leaves)));
+        let spruce = g.species_blocks[Species::Pine as usize].1;
+        assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), spruce) || has(cold + IVec2::new(0, d), spruce)));
         let peak = (0..250000)
             .map(|i| IVec2::new((i % 500 - 250) * 2, (i / 500 - 250) * 2))
             .find(|p| g.column(p.x * CHUNK + 8, p.y * CHUNK + 8).height > g.sea + 190)
