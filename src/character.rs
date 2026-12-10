@@ -1,4 +1,5 @@
-//! The player's body: a blocky hooded wanderer with a flapping scarf and a backpack.
+//! The player's body: a bare blocky character (skin, face, undershirt). Clothes and hair are
+//! `outfit` pieces on top of it.
 //! Painted in code (no image files), built from boxes, animated from how the player moves.
 //! First person shows only the right arm; the View button flips to third person.
 
@@ -27,13 +28,9 @@ pub struct View {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Part {
     Head,
-    Hood,
     Body,
     Arm,
     Leg,
-    Pack,
-    Neck,
-    Tail,
 }
 
 /// Size in pixels (width, height, depth) and where the part's six faces sit in the atlas.
@@ -43,10 +40,6 @@ fn layout(part: Part) -> ([usize; 3], [usize; 2]) {
         Part::Body => ([8, 12, 4], [0, 18]),
         Part::Arm => ([4, 12, 4], [36, 0]),
         Part::Leg => ([4, 11, 4], [0, 34]),
-        Part::Pack => ([7, 9, 3], [32, 34]),
-        Part::Neck => ([10, 3, 6], [0, 50]),
-        Part::Tail => ([3, 5, 1], [32, 48]),
-        Part::Hood => ([4, 4, 4], [44, 46]),
     }
 }
 
@@ -126,22 +119,28 @@ fn part_mesh(part: Part) -> Mesh {
 
 pub(crate) type Rgba = [u8; 4];
 
-const CLOAK: Rgba = [46, 98, 110, 255];
-const CLOAK_DARK: Rgba = [33, 72, 84, 255];
-const CLOAK_LIGHT: Rgba = [72, 130, 140, 255];
-const SKIN: Rgba = [226, 182, 146, 255];
-const SKIN_SHADE: Rgba = [196, 148, 116, 255];
-const EYE: Rgba = [34, 28, 46, 255];
-const MOUTH: Rgba = [160, 92, 84, 255];
-const SCARF: Rgba = [214, 150, 70, 255];
-const SCARF_STRIPE: Rgba = [244, 206, 126, 255];
-const SCARF_DARK: Rgba = [164, 102, 46, 255];
-const LEATHER: Rgba = [132, 88, 54, 255];
-const LEATHER_DARK: Rgba = [94, 60, 38, 255];
-const BUCKLE: Rgba = [232, 196, 96, 255];
-const PANTS: Rgba = [62, 72, 96, 255];
-const PANTS_DARK: Rgba = [48, 56, 78, 255];
-const BOOT: Rgba = [64, 48, 42, 255];
+/// What the body is made of: skin tone and eye colour (the player's choice).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Looks {
+    pub skin: [u8; 3],
+    pub eyes: [u8; 3],
+}
+
+impl Default for Looks {
+    fn default() -> Self {
+        Looks { skin: [236, 190, 154], eyes: [60, 40, 30] }
+    }
+}
+
+fn scaled(c: [u8; 3], f: f32) -> Rgba {
+    [(c[0] as f32 * f).min(255.0) as u8, (c[1] as f32 * f).min(255.0) as u8, (c[2] as f32 * f).min(255.0) as u8, 255]
+}
+
+const UNDERSHIRT: Rgba = [58, 58, 68, 255];
+const UNDERSHIRT_DARK: Rgba = [46, 46, 54, 255];
+const SHORTS: Rgba = [70, 72, 84, 255];
+const WHITE: Rgba = [244, 242, 240, 255];
+const BROW: Rgba = [54, 38, 30, 255];
 
 /// A little deterministic speckle so cloth is not flat.
 fn speckle(x: usize, y: usize, salt: usize, base: Rgba, dark: Rgba, light: Rgba) -> Rgba {
@@ -183,93 +182,48 @@ impl Skin {
 }
 
 /// The whole atlas as RGBA bytes. Faces are numbered front, back, right, left, top, bottom.
-pub fn skin_pixels() -> Vec<u8> {
+pub fn skin_pixels(looks: Looks) -> Vec<u8> {
     let mut skin = Skin { pixels: vec![0; ATLAS * ATLAS * 4] };
+    let tone = scaled(looks.skin, 1.0);
+    let shade = scaled(looks.skin, 0.86);
+    let deep = scaled(looks.skin, 0.7);
+    let iris = scaled(looks.eyes, 1.0);
 
-    // Head: a hood with the face looking out of the front.
+    // Head: skin all round, a face on the front. Hair and hats are pieces.
     skin.all(Part::Head, |face, x, y, w, _| {
-        let cloth = speckle(x, y, face, CLOAK, CLOAK_DARK, CLOAK_LIGHT);
         if face != 0 {
-            // The hood's inside edge shows on the sides near the front.
-            return if face == 2 && x < 2 && y > 2 { SKIN_SHADE } else if face == 3 && x >= w - 2 && y > 2 { SKIN_SHADE } else { cloth };
+            return if (face == 2 || face == 3) && y == 4 && (x == 0 || x == w - 1) { shade } else { tone };
         }
-        let face_area = x >= 1 && x < w - 1 && y >= 2;
-        match (face_area, x, y) {
-            (false, ..) if y == 1 && x > 0 && x < w - 1 => CLOAK_DARK,
-            (false, ..) => cloth,
-            (_, 2 | 6, 4 | 5) => EYE,
-            (_, 3..=5, 7) => MOUTH,
-            (_, _, 2) => SKIN_SHADE,
-            _ => SKIN,
+        match (x, y) {
+            (1..=3, 3) | (5..=7, 3) => BROW,
+            (1, 4) | (7, 4) => WHITE,
+            (2..=3, 4) | (5..=6, 4) => iris,
+            (2, 5) | (6, 5) => shade,
+            (4, 6) => shade,
+            (3..=5, 7) => deep,
+            _ => tone,
         }
     });
 
-    // The point of the hood sticking out behind.
-    skin.all(Part::Hood, |face, x, y, _, _| speckle(x, y, 10 + face, CLOAK_DARK, [26, 56, 66, 255], CLOAK));
-
-    // Body: cloak, a belt with a buckle, and backpack straps over the shoulders.
-    skin.all(Part::Body, |face, x, y, w, h| {
-        let cloth = speckle(x, y, 20 + face, CLOAK, CLOAK_DARK, CLOAK_LIGHT);
-        if face >= 4 {
-            return cloth;
+    // Body: a dark undershirt, with the neck and a little chest showing in front.
+    skin.all(Part::Body, |face, x, y, w, _| {
+        if face == 4 || (face == 0 && y < 2 && (2..w - 2).contains(&x)) {
+            return tone;
         }
-        if y == h - 4 || y == h - 3 {
-            return if face == 0 && (x == w / 2 || x == w / 2 - 1) && y == h - 4 { BUCKLE } else { LEATHER_DARK };
+        if face == 5 {
+            return UNDERSHIRT_DARK;
         }
-        if face == 0 && (x == 1 || x == w - 2) && y < h - 4 {
-            return LEATHER;
-        }
-        if face == 0 && y < 2 {
-            return SCARF_DARK;
-        }
-        cloth
+        speckle(x, y, 20 + face, UNDERSHIRT, UNDERSHIRT_DARK, UNDERSHIRT)
     });
 
-    // Arms: a cloak sleeve with a leather glove.
-    skin.all(Part::Arm, |face, x, y, _, h| {
-        if face == 5 || (face < 4 && y >= h - 3) {
-            return if face < 4 && y == h - 3 { LEATHER_DARK } else { LEATHER };
+    // Arms and legs: skin, with plain shorts at the top of the legs.
+    skin.all(Part::Arm, |face, _, y, _, h| if face == 4 { shade } else if y >= h - 1 && face < 4 { shade } else { tone });
+    skin.all(Part::Leg, |face, x, y, _, _| {
+        if face == 4 || (face < 4 && y < 4) {
+            return speckle(x, y, 40 + face, SHORTS, UNDERSHIRT_DARK, SHORTS);
         }
-        if face == 4 {
-            return CLOAK_DARK;
-        }
-        speckle(x, y, 30 + face, CLOAK, CLOAK_DARK, CLOAK_LIGHT)
+        if face == 5 { shade } else { tone }
     });
-
-    // Legs: dark trousers and boots.
-    skin.all(Part::Leg, |face, x, y, _, h| {
-        if face == 4 {
-            return PANTS_DARK;
-        }
-        if face == 5 || y >= h - 3 {
-            return if y == h - 3 && face < 4 { LEATHER_DARK } else { BOOT };
-        }
-        speckle(x, y, 40 + face, PANTS, PANTS_DARK, [78, 90, 118, 255])
-    });
-
-    // Backpack: leather with a flap and a buckle.
-    skin.all(Part::Pack, |face, x, y, w, _| {
-        if face == 1 && y == 3 {
-            return LEATHER_DARK;
-        }
-        if face == 1 && y == 4 && x == w / 2 {
-            return BUCKLE;
-        }
-        speckle(x, y, 50 + face, LEATHER, LEATHER_DARK, [150, 104, 66, 255])
-    });
-
-    // Scarf: orange with a lighter stripe.
-    skin.all(Part::Neck, |face, x, y, _, _| {
-        if face == 4 || face == 5 {
-            return SCARF_DARK;
-        }
-        if y == 1 {
-            SCARF_STRIPE
-        } else {
-            speckle(x, y, 60 + face, SCARF, SCARF_DARK, SCARF_STRIPE)
-        }
-    });
-    skin.all(Part::Tail, |face, x, y, _, h| if y == h / 2 && face < 4 { SCARF_STRIPE } else { speckle(x, y, 70 + face, SCARF, SCARF_DARK, SCARF_STRIPE) });
 
     skin.pixels
 }
@@ -304,7 +258,6 @@ pub struct Pose {
     pub lean: f32,
     pub bob: f32,
     pub scarf: f32,
-    pub scarf_tip: f32,
 }
 
 pub fn pose(m: Motion) -> Pose {
@@ -320,7 +273,6 @@ pub fn pose(m: Motion) -> Pose {
         lean: amount * 0.08 + m.crouch * 0.3,
         bob: (m.phase * 2.0).cos().abs() * 0.04 * amount - m.crouch * 0.1,
         scarf: 0.25 + amount * 0.9 + (m.time * 5.0).sin() * 0.12 * (0.3 + amount),
-        scarf_tip: 0.2 + (m.time * 6.5 + 1.0).sin() * 0.25 * (0.3 + amount),
     };
     if m.air > 0.0 {
         let a = m.air.clamp(0.0, 1.0);
@@ -357,9 +309,11 @@ pub(crate) enum Joint {
     ArmRight,
     LegLeft,
     LegRight,
-    Scarf,
-    ScarfTip,
 }
+
+/// The body's texture, redrawn when skin or eye colour change.
+#[derive(Resource)]
+pub(crate) struct SkinImage(pub Handle<Image>);
 
 /// How hard loose things (scarf, hair, capes) are blown back right now.
 #[derive(Resource, Default)]
@@ -367,7 +321,7 @@ pub(crate) struct Sway(pub f32);
 
 /// The arm shown in first person, on the camera.
 #[derive(Component)]
-struct ViewArm;
+pub(crate) struct ViewArm;
 
 /// Animation memory.
 #[derive(Component)]
@@ -389,16 +343,18 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     camera: Single<Entity, With<Player>>,
+    outfit: Res<crate::outfit::Outfit>,
 ) {
     let mut image = Image::new(
         Extent3d { width: ATLAS as u32, height: ATLAS as u32, depth_or_array_layers: 1 },
         TextureDimension::D2,
-        skin_pixels(),
+        skin_pixels(outfit.looks),
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     );
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::nearest());
     let skin = images.add(image);
+    commands.insert_resource(SkinImage(skin.clone()));
     let material = materials.add(StandardMaterial {
         base_color_texture: Some(skin.clone()),
         emissive: LinearRgba::gray(0.55),
@@ -425,17 +381,10 @@ fn setup(
     // Pivot positions are relative to the parent: the torso pivot is at the hips (y = 11).
     commands.entity(torso).with_children(|c| {
         c.spawn((mesh(Part::Body), m(), at(0.0, 6.0, 0.0)));
-        c.spawn((mesh(Part::Pack), m(), at(0.0, 7.5, 3.5)));
-        c.spawn((mesh(Part::Neck), m(), at(0.0, 11.5, 0.0)));
     });
-    let head = spawn(&mut commands, torso, Joint::Head, Vec3::new(0.0, 12.0, 0.0), Vec3::new(0.0, 4.5, 0.0), mesh(Part::Head));
-    commands.entity(head).with_children(|c| {
-        c.spawn((mesh(Part::Hood), m(), at(0.0, 7.0, 5.5)));
-    });
+    spawn(&mut commands, torso, Joint::Head, Vec3::new(0.0, 12.0, 0.0), Vec3::new(0.0, 4.5, 0.0), mesh(Part::Head));
     spawn(&mut commands, torso, Joint::ArmRight, Vec3::new(6.0, 11.0, 0.0), Vec3::new(0.0, -5.0, 0.0), mesh(Part::Arm));
     spawn(&mut commands, torso, Joint::ArmLeft, Vec3::new(-6.0, 11.0, 0.0), Vec3::new(0.0, -5.0, 0.0), mesh(Part::Arm));
-    let scarf = spawn(&mut commands, torso, Joint::Scarf, Vec3::new(0.0, 11.5, 3.5), Vec3::new(0.0, -2.5, 0.5), mesh(Part::Tail));
-    spawn(&mut commands, scarf, Joint::ScarfTip, Vec3::new(0.0, -5.0, 0.0), Vec3::new(0.0, -2.5, 0.0), mesh(Part::Tail));
     // The legs hang from the hips of the root, not the torso, so leaning does not tilt them.
     for (joint, x) in [(Joint::LegRight, 2.0), (Joint::LegLeft, -2.0)] {
         spawn(&mut commands, root, joint, Vec3::new(x, 11.0, 0.0), Vec3::new(0.0, -5.5, 0.0), mesh(Part::Leg));
@@ -535,8 +484,6 @@ fn animate(
             Joint::ArmRight => Quat::from_rotation_z(p.arm_right_out) * Quat::from_rotation_x(p.arm_right),
             Joint::LegLeft => Quat::from_rotation_x(p.leg_left),
             Joint::LegRight => Quat::from_rotation_x(p.leg_right),
-            Joint::Scarf => Quat::from_rotation_x(-p.scarf),
-            Joint::ScarfTip => Quat::from_rotation_x(-p.scarf_tip),
         };
         if *joint == Joint::Torso {
             t.translation = Vec3::new(0.0, 11.0 + p.bob / PX, 0.0) * PX - Vec3::Y * walker.crouch * 2.0 * PX;
@@ -610,7 +557,7 @@ mod tests {
 
     #[test]
     fn the_net_regions_never_overlap_or_leave_the_atlas() {
-        let parts = [Part::Head, Part::Hood, Part::Body, Part::Arm, Part::Leg, Part::Pack, Part::Neck, Part::Tail];
+        let parts = [Part::Head, Part::Body, Part::Arm, Part::Leg];
         let mut owner = vec![None; ATLAS * ATLAS];
         for part in parts {
             let (size, at) = layout(part);
@@ -645,9 +592,9 @@ mod tests {
 
     #[test]
     fn the_skin_has_no_holes() {
-        let pixels = skin_pixels();
+        let pixels = skin_pixels(Looks::default());
         assert_eq!(pixels.len(), ATLAS * ATLAS * 4);
-        let parts = [Part::Head, Part::Hood, Part::Body, Part::Arm, Part::Leg, Part::Pack, Part::Neck, Part::Tail];
+        let parts = [Part::Head, Part::Body, Part::Arm, Part::Leg];
         for part in parts {
             let (size, at) = layout(part);
             for f in faces(size) {
@@ -700,7 +647,7 @@ mod tests {
 
     #[test]
     fn meshes_have_matching_buffers() {
-        for part in [Part::Head, Part::Body, Part::Arm, Part::Tail] {
+        for part in [Part::Head, Part::Body, Part::Arm] {
             let mesh = part_mesh(part);
             assert_eq!(mesh.count_vertices(), 24);
             assert_eq!(mesh.indices().unwrap().len(), 36);
