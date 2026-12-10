@@ -5,6 +5,7 @@
 //!   mod.toml        id, name, version, description, requires, conflicts, load_after, weight
 //!   mod.wasm        logic (or mod.wat); optional
 //!   textures/       16x16 .png files named after blocks: stone.png, grass_top.png ...
+//!   outfits/        3D clothes and hair: <name>.toml (boxes) + <name>.png (texture), see docs/mods.md
 //!   models/         .glb / .gltf (stored; used from the characters step on)
 //!   sounds/         .ogg / .wav / .mp3 / .flac (stored; used from the sound step on)
 //! ```
@@ -84,7 +85,7 @@ impl ModReport {
     }
 }
 
-fn strip_comment(line: &str) -> &str {
+pub(crate) fn strip_comment(line: &str) -> &str {
     let mut quoted = false;
     for (i, c) in line.char_indices() {
         match c {
@@ -96,12 +97,12 @@ fn strip_comment(line: &str) -> &str {
     line
 }
 
-fn parse_string(value: &str) -> Option<String> {
+pub(crate) fn parse_string(value: &str) -> Option<String> {
     let inner = value.strip_prefix('"')?.strip_suffix('"')?;
     (!inner.contains('"')).then(|| inner.to_string())
 }
 
-fn parse_list(value: &str) -> Option<Vec<String>> {
+pub(crate) fn parse_list(value: &str) -> Option<Vec<String>> {
     let inner = value.strip_prefix('[')?.strip_suffix(']')?;
     inner.split(',').map(str::trim).filter(|s| !s.is_empty()).map(parse_string).collect()
 }
@@ -160,12 +161,21 @@ pub fn parse_manifest(text: &str, fallback_id: &str) -> Result<Manifest, String>
 
 /// 16x16 RGBA bytes from a PNG file.
 pub fn decode_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let (w, h, rgba) = decode_png_any(bytes, TEXTURE_SIZE)?;
+    if (w, h) != (TEXTURE_SIZE, TEXTURE_SIZE) {
+        return Err(format!("is {w}x{h}, must be {TEXTURE_SIZE}x{TEXTURE_SIZE}"));
+    }
+    Ok(rgba)
+}
+
+/// (width, height, RGBA bytes) from a PNG file no bigger than `max` pixels on a side.
+pub fn decode_png_any(bytes: &[u8], max: u32) -> Result<(u32, u32, Vec<u8>), String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let (w, h) = (reader.info().width, reader.info().height);
-    if (w, h) != (TEXTURE_SIZE, TEXTURE_SIZE) {
-        return Err(format!("is {w}x{h}, must be {TEXTURE_SIZE}x{TEXTURE_SIZE}"));
+    if w > max || h > max || w == 0 || h == 0 {
+        return Err(format!("is {w}x{h}, must be at most {max}x{max}"));
     }
     let mut buffer = vec![0; reader.output_buffer_size().ok_or("too big")?];
     let frame = reader.next_frame(&mut buffer).map_err(|e| e.to_string())?;
@@ -177,7 +187,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
         png::ColorType::GrayscaleAlpha => data.chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
         png::ColorType::Indexed => return Err("unsupported color type".into()),
     };
-    Ok(rgba)
+    Ok((w, h, rgba))
 }
 
 struct Found {
@@ -359,6 +369,7 @@ pub fn load_all(registry: &mut Registry, folder: &Path, safe: bool, off: &[Strin
             }
         }
         if let Some(dir) = &f.dir {
+            crate::outfit::read_folder(dir, &mut registry.outfits, &mut report.notes);
             read_assets(dir, &m.id, &mut registry.assets);
         }
         loaded.push((m.id.clone(), m.conflicts.clone()));

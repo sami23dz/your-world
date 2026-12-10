@@ -13,7 +13,7 @@ use crate::player::Player;
 use crate::stream::Terrain;
 
 /// Blocks per pixel of the body: 32 pixels tall are a little under two blocks.
-const PX: f32 = 1.8 / 32.0;
+pub(crate) const PX: f32 = 1.8 / 32.0;
 const ATLAS: usize = 64;
 
 /// Whether the camera floats behind the player (set by the View button or the V key).
@@ -58,15 +58,15 @@ fn net(size: [usize; 3]) -> [usize; 2] {
 
 /// One face of a box: its top-left corner, the direction to the right, the direction down
 /// (both unit), its outward direction, and the region of the net it uses (u, v, width, height).
-struct Face {
-    corner: Vec3,
-    right: Vec3,
-    down: Vec3,
-    outward: Vec3,
-    region: [usize; 4],
+pub(crate) struct Face {
+    pub(crate) corner: Vec3,
+    pub(crate) right: Vec3,
+    pub(crate) down: Vec3,
+    pub(crate) outward: Vec3,
+    pub(crate) region: [usize; 4],
 }
 
-fn faces(size: [usize; 3]) -> [Face; 6] {
+pub(crate) fn faces(size: [usize; 3]) -> [Face; 6] {
     let [w, h, d] = size;
     let half = Vec3::new(w as f32, h as f32, d as f32) * 0.5;
     let face = |corner: Vec3, right: Vec3, down: Vec3, region: [usize; 4]| Face { corner, right, down, outward: down.cross(right), region };
@@ -80,31 +80,51 @@ fn faces(size: [usize; 3]) -> [Face; 6] {
     ]
 }
 
+/// Triangles collected from boxes, ready to become one mesh.
+#[derive(Default)]
+pub(crate) struct MeshBuf {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+}
+
+impl MeshBuf {
+    /// Adds a box (size in pixels) around `center` (pixels), textured from `at` in an atlas of `atlas` pixels.
+    pub(crate) fn add_box(&mut self, size: [usize; 3], at: [usize; 2], atlas: [usize; 2], center: Vec3) {
+        for face in faces(size) {
+            let base = self.positions.len() as u32;
+            let [u, v, w, h] = face.region;
+            let (rw, rh) = (w as f32, h as f32);
+            for (along, down, tu, tv) in [(0.0, 0.0, 0, 0), (rw, 0.0, w, 0), (rw, rh, w, h), (0.0, rh, 0, h)] {
+                self.positions.push(((center + face.corner + face.right * along + face.down * down) * PX).to_array());
+                self.normals.push(face.outward.to_array());
+                self.uvs.push([(at[0] + u + tu) as f32 / atlas[0] as f32, (at[1] + v + tv) as f32 / atlas[1] as f32]);
+            }
+            self.indices.extend([base, base + 3, base + 2, base, base + 2, base + 1]);
+        }
+    }
+
+    pub(crate) fn build(self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+            .with_inserted_indices(Indices::U32(self.indices))
+    }
+}
+
 /// A box with its center at the origin, textured from the atlas.
 fn part_mesh(part: Part) -> Mesh {
     let (size, at) = layout(part);
-    let (mut positions, mut normals, mut uvs, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for face in faces(size) {
-        let base = positions.len() as u32;
-        let [u, v, w, h] = face.region;
-        let (rw, rh) = (w as f32, h as f32);
-        for (along, down, tu, tv) in [(0.0, 0.0, 0, 0), (rw, 0.0, w, 0), (rw, rh, w, h), (0.0, rh, 0, h)] {
-            positions.push(((face.corner + face.right * along + face.down * down) * PX).to_array());
-            normals.push(face.outward.to_array());
-            uvs.push([(at[0] + u + tu) as f32 / ATLAS as f32, (at[1] + v + tv) as f32 / ATLAS as f32]);
-        }
-        indices.extend([base, base + 3, base + 2, base, base + 2, base + 1]);
-    }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-        .with_inserted_indices(Indices::U32(indices))
+    let mut buf = MeshBuf::default();
+    buf.add_box(size, at, [ATLAS, ATLAS], Vec3::ZERO);
+    buf.build()
 }
 
 // ---- the skin ----
 
-type Rgba = [u8; 4];
+pub(crate) type Rgba = [u8; 4];
 
 const CLOAK: Rgba = [46, 98, 110, 255];
 const CLOAK_DARK: Rgba = [33, 72, 84, 255];
@@ -330,7 +350,7 @@ pub fn pose(m: Motion) -> Pose {
 struct Body;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-enum Joint {
+pub(crate) enum Joint {
     Head,
     Torso,
     ArmLeft,
@@ -340,6 +360,10 @@ enum Joint {
     Scarf,
     ScarfTip,
 }
+
+/// How hard loose things (scarf, hair, capes) are blown back right now.
+#[derive(Resource, Default)]
+pub(crate) struct Sway(pub f32);
 
 /// The arm shown in first person, on the camera.
 #[derive(Component)]
@@ -441,6 +465,7 @@ impl Default for Walker {
 fn animate(
     time: Res<Time>,
     view: Res<View>,
+    mut sway: ResMut<Sway>,
     intent: Res<Intent>,
     player: Single<&Player>,
     body: Single<(&mut Transform, &mut Walker, &mut Visibility), With<Body>>,
@@ -496,6 +521,7 @@ fn animate(
         time: walker.time,
     };
     let p = pose(motion);
+    sway.0 = p.scarf;
 
     transform.translation = feet;
     transform.rotation = Quat::from_rotation_y(walker.body_yaw);
@@ -571,7 +597,7 @@ pub struct CharacterPlugin;
 impl Plugin for CharacterPlugin {
     fn build(&self, app: &mut App) {
         let third = std::env::var("YW_THIRD").ok();
-        app.insert_resource(View { third: third.is_some(), front: third.as_deref() == Some("front") })
+        app.init_resource::<Sway>().insert_resource(View { third: third.is_some(), front: third.as_deref() == Some("front") })
             .add_systems(PostStartup, setup)
             .add_systems(Update, (toggle, animate.after(crate::player::move_player)).chain())
             .add_systems(Update, third_person.after(crate::player::edit_blocks).after(animate));

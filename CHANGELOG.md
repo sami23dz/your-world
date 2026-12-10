@@ -11,6 +11,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 - Rivers run all the way to the sea across a whole continent (longer limit, and they find a way out of big basins); islands are lower (C3, asked by Sami).
 - World map: continents about 6,000 blocks across with plenty of ocean and islands; land rises gently inland and mountain ranges stand inland. Old worlds change too (C3, asked by Sami).
 - Far grass colour fades over biome edges instead of a hard step (C3, asked by Sami).
+- 3D hair and clothes: long hair, a cape and a straw hat made of little blocks that swing in the wind, `/wear` to change them, and mods can add pieces in `outfits/` (C1, asked by Sami).
 - Player character: a blocky hooded wanderer with a flapping scarf and backpack, walk/jump/crouch animation, first-person arm and a View button for third person (C1, asked by Sami).
 - Grass is one block whose colour follows the biome (plains, forest, pines) and fades smoothly over biome edges, near and far (C3, asked by Sami).
 - Valley mist drifts in patches over low land at dawn and dusk, and soft light rays fan out from a low sun (C3, asked by Sami).

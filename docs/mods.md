@@ -17,6 +17,19 @@ A texture replaces the look of the block with that name, whether the mod adds th
 
 **Load order.** The base game loads first. The rest go in id order, except that a mod loads after every mod it `requires` or lists in `load_after`. A mod is skipped, with the reason, if a required mod is missing or skipped, if it conflicts with a mod already loaded (the first one in load order wins), if its id is taken, if `mod.toml` or the logic is broken, or if it is turned off. Turn mods off for every world by listing their ids (one per line, `*` for all) in `mods/disabled.txt`, for one world on the Mods tab of its Edit or New world screen, or start with `YW_SAFE=1` to run the base game only. The result is written to `mods-report.txt` in the world's folder and the HUD names skipped mods. A bad texture only skips that texture and adds a note.
 
+**Outfits (3D clothes and hair).** `outfits/<id>.toml` plus `outfits/<id>.png` (at most 64x64). Example:
+
+```
+name   = "Long hair"
+slot   = "hair"               # hair, hat, top, legs, shoes, back
+attach = "head"               # head, body, arm_left, arm_right, leg_left, leg_right
+hinge  = "0 8 5"              # swing pivot, pixels from the body part's joint (optional)
+swing  = "0.5"                # 0 = stiff (optional)
+boxes  = ["-5 7 -5  10 3 10  0 0", "-5 -4 4.5  10 13 2  0 13"]   # x y z  w h d  u v
+```
+
+Pixels are the body's pixels (the body is 32 tall), Y up, Z toward the back. Box sizes are whole numbers 1 to 32; `u v` is the top-left of the box's unfolded net (width 2*(w+d), height h+d) in the png. At most 16 boxes. A bad piece is skipped with a note in the mod report. Players wear pieces with `/wear <slot> <id>`.
+
 A mod can export these functions (only `init` is required):
 
 | Export | When | What it can do |
@@ -29,6 +42,6 @@ A mod can export these functions (only `init` is required):
 
 Imports from module `game`: `block`, `setting` (init only), `block_id(name)`, `get_block`, `set_block`, `random(x, y, z, salt)`, `seed()`, `log(text)`. Inside `on_break`, `on_place` and `on_tick`, `set_block` asks for a change anywhere in the world (loaded chunks only).
 
-Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. A mod instance can hold at most 32 MB of memory. `set_block` with a block id that does not exist is ignored. Graphics cards allow about 256 texture layers, so `block` returns 0 (refused) once the blocks would need more than 250 (3 layers each, 6 for leaves), about 80 blocks in all. Not reachable by mods yet: items, UI, animations, effects, 3D characters.
+Every call has a fuel limit, so an endless loop is stopped and logged instead of freezing the game. A mod instance can hold at most 32 MB of memory. `set_block` with a block id that does not exist is ignored. Graphics cards allow about 256 texture layers, so `block` returns 0 (refused) once the blocks would need more than 250 (3 layers each, 6 for leaves), about 80 blocks in all. Not reachable by mods yet: items, UI, animations, effects, whole custom characters (clothes and hair are reachable as outfits).
 
 A Rust example (ruby ore) is in `mods/rust-template`. See its header for how to build it.

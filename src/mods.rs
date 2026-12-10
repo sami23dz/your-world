@@ -106,6 +106,8 @@ pub struct Registry {
     pub report: Vec<crate::package::ModReport>,
     /// Models and sounds shipped by packages.
     pub assets: Vec<crate::package::Asset>,
+    /// 3D clothes and hair shipped by packages.
+    pub outfits: Vec<crate::outfit::Piece>,
 }
 
 impl Registry {
