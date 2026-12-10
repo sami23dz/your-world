@@ -42,6 +42,15 @@ fn grain(p: vec2<f32>) -> f32 {
     );
 }
 
+// One painting per face: each block turns and flips it, as chosen when the mesh was built.
+// `turn` is 1 + flip * 4 + quarter turns; 0 leaves the picture as it is.
+fn turned(uv: vec2<f32>, turn: u32) -> vec2<f32> {
+    var t = fract(uv);
+    if (((turn - 1u) >> 2u) & 1u) == 1u { t.x = 1.0 - t.x; }
+    for (var i = 0u; i < ((turn - 1u) & 3u); i = i + 1u) { t = vec2<f32>(1.0 - t.y, t.x); }
+    return t;
+}
+
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let away = mesh.world_position.xyz - view.world_position;
@@ -55,7 +64,11 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let flutter = sin(wind.x * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
             uv = uv + vec2<f32>(gust + 0.4 * flutter, 0.6 * (gust - flutter)) * 0.045;
         }
-        color = textureSample(layers, layers_sampler, uv, u32(mesh.uv_b.x + 0.5));
+        let code = u32(mesh.uv_b.x + 0.5);
+        if (code >> 10u) != 0u {
+            uv = turned(uv, code >> 10u);
+        }
+        color = textureSample(layers, layers_sampler, uv, code & 1023u);
         // Only see-through blocks discard: it slows phone GPUs down.
         @if(CUTOUT) {
             if color.a < 0.5 {

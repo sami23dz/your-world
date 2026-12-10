@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Block variants are now one painting per face that each block turns and flips by its position (grass sides and bark stay upright), instead of 3 to 8 painted copies. Saves texture layers: base blocks use about 63 instead of 222, leaving room for mods (C2, asked by Sami).
 - Texture layers: the game reads the graphics card's real layer limit (256 or more, up to 496) instead of always assuming 256, so mods get more room on phones that allow it (C2, asked by Sami).
 - Every tree type has its own log and leaf blocks with real-life colours: oak, birch (white bark), spruce, acacia, jungle (C3, asked by Sami).
 - Savanna has its own tree: a slim leaning acacia under a wide flat umbrella, near and far (C3, asked by Sami).

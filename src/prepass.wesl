@@ -16,7 +16,16 @@ fn drop_holes(in: VertexOutput) {
         let gust = sin(wind.x * 1.6 + p.x * 0.35 + p.z * 0.22);
         let flutter = sin(wind.x * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
         let uv = in.uv + vec2<f32>(gust + 0.4 * flutter, 0.6 * (gust - flutter)) * 0.045;
-        let color = textureSample(layers, layers_sampler, uv, u32(in.uv_b.x + 0.5));
+        let code = u32(in.uv_b.x + 0.5);
+        var at = uv;
+        if (code >> 10u) != 0u {
+            // The same turn and flip as the lit pass, so leaf shadows have the same holes.
+            let turn = code >> 10u;
+            at = fract(uv);
+            if (((turn - 1u) >> 2u) & 1u) == 1u { at.x = 1.0 - at.x; }
+            for (var i = 0u; i < ((turn - 1u) & 3u); i = i + 1u) { at = vec2<f32>(1.0 - at.y, at.x); }
+        }
+        let color = textureSample(layers, layers_sampler, at, code & 1023u);
         if color.a < 0.5 {
             discard;
         }

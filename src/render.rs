@@ -250,13 +250,8 @@ impl Layout {
         }
         for (row, block) in blocks.iter().enumerate() {
             let sets = 1 + (block.pattern == LEAVES) as usize;
-            // Ground keeps all its paintings; trees get fewer so many tree blocks fit in the layers.
-            let wanted = match block.pattern {
-                WATER => 1,
-                0 | 2 | 7 => 4,
-                4 | 8 | LEAVES => 3,
-                _ => VARIANTS,
-            };
+            // One painting per face: the shader turns and flips it per block, so blocks differ without more layers.
+            let wanted = 1;
             // Keep room for one variant of every block still to come.
             let room = budget.saturating_sub(total + after[row + 1]) / (3 * sets);
             let count = wanted.min(room.max(1));
@@ -380,6 +375,22 @@ fn variant_of(p: IVec3, column: u32) -> usize {
     ((n ^ (n >> 15)) >> 8) as usize % VARIANTS
 }
 
+/// How one block turns and flips its picture: 0 leaves it, else 1 + flip * 4 + quarter turns,
+/// chosen by where the block is. Grass sides keep upright (flip only) and bark keeps its grain
+/// (flip or half turn).
+fn turn_of(world: IVec3, column: u32, side: bool, pattern: Option<u32>) -> u8 {
+    let v = variant_of(world, column) as u8;
+    let (flip, mut quarters) = (v / 4, v % 4);
+    if side {
+        match pattern {
+            Some(GRASS) => quarters = 0,
+            Some(4 | 8) => quarters &= 2,
+            _ => {}
+        }
+    }
+    1 + flip * 4 + quarters
+}
+
 /// How open a face corner is: 0 (tucked in) to 3 (fully open).
 fn corner_openness(a: bool, b: bool, diagonal: bool) -> usize {
     if a && b { 0 } else { 3 - a as usize - b as usize - diagonal as usize }
@@ -430,6 +441,8 @@ struct Face {
     lowered: bool,
     /// Grass takes the colour of its place.
     tinted: bool,
+    /// How the picture is turned: 0 not at all, else 1 + (flip * 4 + quarter turns).
+    turn: u8,
 }
 
 impl Face {
@@ -552,7 +565,8 @@ impl Mesher<'_> {
         // On a one-block step the turf runs down the side, so hillsides stay green.
         let turf = pattern == Some(GRASS) && n.y == 0 && self.cells.get(front - IVec3::Y) == id;
         let column = if turf { 0 } else { column };
-        let layer = self.layout.layer(id as usize - 1, column as usize, variant_of(world, column), buried);
+        let layer = self.layout.layer(id as usize - 1, column as usize, 0, buried);
+        let turn = if water { 0 } else { turn_of(world, column, n.y == 0, pattern) };
         let part = if water {
             WATERY
         } else if leaf && !buried {
@@ -569,6 +583,7 @@ impl Mesher<'_> {
             // The water surface sits a little below the block edge.
             lowered: water && self.cells.get(cell + IVec3::Y) != id,
             tinted: pattern == Some(GRASS),
+            turn,
         })
     }
 }
@@ -650,10 +665,10 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
                         if face.tinted {
                             // The shader keeps the tint to the green parts and reads the plain shade from here.
                             let t = tint_at(&area.tint, position.x, position.z);
-                            part.layers.push([face.layer as f32, 1.0 + l]);
+                            part.layers.push([face.layer as f32 + face.turn as f32 * 1024.0, 1.0 + l]);
                             part.colors.push([l * t[0], l * t[1], l * t[2], 1.0]);
                         } else {
-                            part.layers.push([face.layer as f32, 0.0]);
+                            part.layers.push([face.layer as f32 + face.turn as f32 * 1024.0, 0.0]);
                             part.colors.push([l, l, l, 1.0]);
                         }
                     }
@@ -757,18 +772,20 @@ mod tests {
     }
 
     #[test]
-    fn variants_differ_from_each_other() {
-        let blocks = crate::mods::base_mod().unwrap().blocks;
-        let stone = blocks.iter().position(|b| b.name == "stone").unwrap();
-        let image = layers(&blocks);
-        let data = image.data.unwrap();
-        let layout = Layout::new(&blocks);
-        let tile = |variant: usize| {
-            let at = layout.layer(stone, 0, variant, false) * (TILE * TILE * 4) as usize;
-            data[at..at + (TILE * TILE * 4) as usize].to_vec()
-        };
-        assert_ne!(tile(0), tile(1));
-        assert_ne!(tile(0), tile(4));
+    fn blocks_turn_their_picture_but_keep_grain_and_turf_upright() {
+        let (mut seen_top, mut seen_log) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for x in 0..40 {
+            for z in 0..40 {
+                let at = IVec3::new(x, 70, z);
+                seen_top.insert(turn_of(at, 0, false, Some(0)));
+                let log = turn_of(at, 1, true, Some(4));
+                assert_eq!((log - 1) % 4 % 2, 0, "bark must not turn a quarter");
+                seen_log.insert(log);
+                assert_eq!((turn_of(at, 1, true, Some(GRASS)) - 1) % 4, 0, "turf must stay upright");
+            }
+        }
+        assert_eq!(seen_top.len(), 8, "flat faces use every turn and flip");
+        assert_eq!(seen_log.len(), 4, "bark: flip or half turn");
     }
 
     #[test]
@@ -886,14 +903,11 @@ mod tests {
     }
 
     #[test]
-    fn a_bigger_card_gives_more_room() {
+    fn many_blocks_fit_with_one_painting_each() {
         let mut blocks = crate::mods::base_mod().unwrap().blocks;
         let extra = blocks[2].clone();
-        blocks.extend(std::iter::repeat_n(extra, 60));
-        let small = Layout::with_budget(&blocks, 240);
-        let big = Layout::with_budget(&blocks, 480);
-        assert!(small.total <= 256 + 3 * 60 && big.total <= 496);
-        assert!(big.total > small.total, "a bigger budget should be used");
-        // Real mod blocks (see mods.rs) are refused before the layout can overflow the card.
+        blocks.extend(std::iter::repeat_n(extra, 50));
+        let layout = Layout::with_budget(&blocks, 240);
+        assert!(layout.total <= 240, "{} layers", layout.total);
     }
 }
