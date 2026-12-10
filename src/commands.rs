@@ -25,6 +25,7 @@ pub struct Env<'a> {
     pub clock: &'a mut Clock,
     pub player: &'a mut Player,
     pub blocks: &'a [BlockType],
+    pub outfit: &'a mut crate::outfit::Outfit,
 }
 
 /// The text to show: `Ok` is a result, `Err` is a mistake the player can fix.
@@ -99,6 +100,7 @@ impl CommandRegistry {
         registry.add("say", "<text>", "Shows a message.", say);
         registry.add("fly", "[on|off]", "Turns flying on or off.", fly);
         registry.add("speed", "<0.1-20|reset>", "Changes how fast you move.", speed);
+        registry.add("wear", "[<slot> <piece|none>]", "Lists your 3D clothes and hair, or puts one on (slots: hair, hat, top, legs, shoes, back).", wear);
         registry.add("locate", "<biome>", "Finds the nearest biome: ocean, plains, forest, mountains, river, pines, desert.", locate);
         registry
     }
@@ -349,6 +351,14 @@ fn fly(env: &mut Env, args: &[&str]) -> Reply {
     Ok(if on { "Flying is on. Crouch while landed to stop." } else { "Flying is off." }.into())
 }
 
+fn wear(env: &mut Env, args: &[&str]) -> Reply {
+    match args {
+        [] => Ok(env.outfit.describe()),
+        [slot, piece] => env.outfit.wear(slot, piece),
+        _ => Err("Say /wear, or /wear <slot> <piece or none>.".into()),
+    }
+}
+
 fn speed(env: &mut Env, args: &[&str]) -> Reply {
     match args {
         ["reset"] => {
@@ -528,6 +538,7 @@ mod tests {
         player: Player,
         blocks: Vec<BlockType>,
         registry: CommandRegistry,
+        outfit: crate::outfit::Outfit,
     }
 
     impl Game {
@@ -540,11 +551,11 @@ mod tests {
                     terrain.world.insert(IVec2::new(x, z), Chunk::empty());
                 }
             }
-            Game { terrain, clock: Clock::new(0.3, 600.0), player: Player::default(), blocks: mods.blocks, registry: CommandRegistry::builtin() }
+            Game { terrain, clock: Clock::new(0.3, 600.0), player: Player::default(), blocks: mods.blocks, registry: CommandRegistry::builtin(), outfit: Default::default() }
         }
 
         fn run(&mut self, line: &str) -> Reply {
-            let mut env = Env { terrain: &mut self.terrain, clock: &mut self.clock, player: &mut self.player, blocks: &self.blocks };
+            let mut env = Env { terrain: &mut self.terrain, clock: &mut self.clock, player: &mut self.player, blocks: &self.blocks, outfit: &mut self.outfit };
             execute(&self.registry, line, &mut env)
         }
 
