@@ -16,4 +16,4 @@ Code: `src/commands.rs` (parser, registry, built-in commands, tests), `src/conso
 - Suggestions for the words of mod-added commands (`choices` in `commands.rs` is a fixed table for the built-ins).
 - Phone keyboard: not tested on a real phone (the cloud has none). If the keyboard does not appear on Android, the fallback is an on-screen command builder.
 
-**Limits.** Commands are always on; there are no permission levels. `/locate` searches up to 3,000 blocks in coarse steps, so a small biome patch can be missed.
+**Limits.** Commands are always on; there are no permission levels. Coordinates must be within 30,000,000 of the middle. Words like `Noon` or `Spawn` work in any case (`/say` keeps its text as typed). `/setblock`, `/fill` and `/clone` lift you to the first free spot if a block lands on you. A command that fails keeps its text in the box. `/locate` searches up to 3,000 blocks in coarse steps, so a small biome patch can be missed.

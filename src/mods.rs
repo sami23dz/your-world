@@ -8,7 +8,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use bevy::math::{IVec2, IVec3};
-use wasmtime::{Caller, Config, Engine, Error, Linker, Module, Store, TypedFunc};
+use wasmtime::{Caller, Config, Engine, Error, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
 
 use crate::noise::unit;
 use crate::world::{CHUNK, Chunk, HEIGHT};
@@ -32,6 +32,16 @@ const INIT_FUEL: u64 = 50_000_000;
 const CHUNK_FUEL: u64 = 20_000_000;
 const EVENT_FUEL: u64 = 2_000_000;
 const MAX_QUEUED: usize = 4096;
+/// Graphics cards allow about 256 texture layers; each block needs 3 (leaves 6) even with one painting.
+const MAX_LAYERS: usize = 250;
+
+fn min_layers(pattern: u32) -> usize {
+    3 * (1 + (pattern == LEAVES) as usize)
+}
+
+/// The most memory one mod instance may hold.
+const MOD_MEMORY: usize = 32 << 20;
+
 
 /// What a mod can see and change while one of its functions runs.
 #[derive(Default)]
@@ -47,6 +57,13 @@ struct Host {
     chunk: Option<Chunk>,
     /// Block changes asked for by event hooks (world coordinates).
     queued: Vec<(IVec3, u8)>,
+    limits: StoreLimits,
+}
+
+/// Keeps a mod from growing its memory or tables without end.
+fn guard(store: &mut Store<Host>) {
+    store.data_mut().limits = StoreLimitsBuilder::new().memory_size(MOD_MEMORY).table_elements(10_000).instances(4).build();
+    store.limiter(|host| &mut host.limits);
 }
 
 struct Events {
@@ -210,7 +227,11 @@ fn linker(engine: &Engine) -> Result<Linker<Host>, Error> {
             let name = read_text(&mut caller, ptr, len);
             let host = caller.data_mut();
             match name {
-                Some(name) if !host.frozen && host.blocks.len() < 255 => {
+                Some(name)
+                    if !host.frozen
+                        && host.blocks.len() < 255
+                        && host.blocks.iter().map(|b| min_layers(b.pattern)).sum::<usize>() + min_layers(pattern) <= MAX_LAYERS =>
+                {
                     host.blocks.push(BlockType { name, top, side, bottom, pattern, custom: None });
                     host.blocks.len() as u32
                 }
@@ -261,7 +282,11 @@ fn linker(engine: &Engine) -> Result<Linker<Host>, Error> {
     // in on_break, on_place and on_tick it asks for a change in the world.
     linker.func_wrap("game", "set_block", |mut caller: Caller<'_, Host>, x: i32, y: i32, z: i32, id: u32| {
         let host = caller.data_mut();
-        let id = id.min(255) as u8;
+        // Only blocks that exist; an unknown id would crash the mesher.
+        if id as usize > host.names.len() {
+            return;
+        }
+        let id = id as u8;
         if let Some(chunk) = host.chunk.as_mut() {
             if in_chunk(x, y, z) {
                 chunk.set(x, y, z, id);
@@ -291,6 +316,7 @@ impl Mod {
         let linker = linker(&engine)?;
         let host = Host { blocks: blocks.to_vec(), settings: settings.clone(), ..Host::default() };
         let mut store = Store::new(&engine, host);
+        guard(&mut store);
         store.set_fuel(INIT_FUEL)?;
         let instance = linker.instantiate(&mut store, &module)?;
         instance.get_typed_func::<(), ()>(&mut store, "init")?.call(&mut store, ())?;
@@ -322,6 +348,7 @@ impl Mod {
             ..Host::default()
         };
         let mut store = Store::new(&self.engine, host);
+        guard(&mut store);
         let result = (|| -> Result<(), Error> {
             store.set_fuel(CHUNK_FUEL)?;
             let instance = self.linker.instantiate(&mut store, &self.module)?;
@@ -431,5 +458,45 @@ mod tests {
         chunk.set(1, 2, 3, 4);
         r.generate(1, IVec2::ZERO, &mut chunk);
         assert_eq!(chunk.get(1, 2, 3), 4);
+    }
+
+    #[test]
+    fn a_mod_cannot_grab_unlimited_memory_or_write_unknown_blocks() {
+        // Asking for 4 GB of memory up front is refused, not granted.
+        assert!(run_mod("(module (memory 65535) (func (export \"init\")))").is_err());
+        // Block 250 does not exist, so it is not written; block 1 does.
+        let wat = r#"(module
+          (import "game" "block" (func $block (param i32 i32 i32 i32 i32 i32) (result i32)))
+          (import "game" "set_block" (func $set (param i32 i32 i32 i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "ruby")
+          (func (export "init") (drop (call $block (i32.const 0) (i32.const 4) (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 0))))
+          (func (export "generate_chunk") (param i32 i32)
+            (call $set (i32.const 3) (i32.const 1) (i32.const 4) (i32.const 250))
+            (call $set (i32.const 5) (i32.const 1) (i32.const 4) (i32.const 1))))"#;
+        let reg = run_mod(wat).unwrap();
+        let mut chunk = Chunk::empty();
+        reg.generate(1, IVec2::ZERO, &mut chunk);
+        assert_eq!(chunk.get(3, 1, 4), 0, "unknown block id must be ignored");
+        assert_eq!(chunk.get(5, 1, 4), 1);
+    }
+
+    #[test]
+    fn too_many_blocks_stay_inside_the_texture_layer_limit() {
+        let wat = r#"(module
+          (import "game" "block" (func $block (param i32 i32 i32 i32 i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "ruby")
+          (func (export "init") (local $i i32)
+            (loop
+              (drop (call $block (i32.const 0) (i32.const 4) (i32.const 1) (i32.const 1) (i32.const 1) (i32.const 5)))
+              (local.set $i (i32.add (local.get $i) (i32.const 1)))
+              (br_if 0 (i32.lt_u (local.get $i) (i32.const 200))))))"#;
+        let mut registry = Registry::default();
+        registry.load("base", BASE).unwrap();
+        registry.load("many", wat.as_bytes()).unwrap();
+        let layers = crate::render::Layout::new(&registry.blocks).total;
+        assert!(registry.blocks.len() < 100, "{} blocks", registry.blocks.len());
+        assert!(layers <= 256, "{layers} layers");
     }
 }

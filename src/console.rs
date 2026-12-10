@@ -254,7 +254,6 @@ fn run(
     if line.is_empty() {
         return;
     }
-    text.clear();
     log.recall = None;
     if log.history.last() != Some(&line) {
         log.history.push(line.clone());
@@ -274,6 +273,7 @@ fn run(
     log.changed = true;
     // A good answer closes the box and stays on screen for a while; a mistake keeps it open to fix.
     if ok {
+        text.clear();
         log.toast_until = time.elapsed_secs_f64() + 4.0 + reply.lines().count() as f64 * 1.5;
         *screen = Screen::Playing;
         focus.clear();

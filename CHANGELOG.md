@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Bug fixes from the bug hunt: commands no longer crash on non-English letters or freeze on huge /fill, /clone, /tp; a block placed on you lifts you out; a typo keeps its text; mods are capped at 32 MB and at the texture layer limit and cannot write unknown block ids; cliff faces at chunk edges are no longer shaded as deep underground (C2, bug hunt).
 - Two new biomes in the hot south: savanna (golden grass, a few lone trees) and jungle (deep green, dense trees with many giants) (C3, asked by Sami).
 - Climate by latitude: cold north, hot south, mild around the start; wetter coasts and drier inland; hot mountains no longer have pines (C3, asked by Sami).
 - Rivers run all the way to the sea across a whole continent (longer limit, and they find a way out of big basins); islands are lower (C3, asked by Sami).
