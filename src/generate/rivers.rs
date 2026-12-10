@@ -17,7 +17,9 @@ const STEP: i32 = 24;
 /// One possible spring per square of this side.
 const SPRINGS: i32 = 384;
 /// Longest river, in steps.
-const LENGTH: usize = 130;
+const LENGTH: usize = 400;
+/// Most cells the search for a way out of a hollow looks at.
+const ESCAPE: usize = 3000;
 /// Squares of land that remember which river pieces are near them.
 const REGION: i32 = 256;
 /// Farthest a river changes the land from its middle.
@@ -287,7 +289,7 @@ fn escape(from: IVec2, floor: f32, height: &impl Fn(IVec2) -> f32) -> Option<Vec
     let key = |h: f32| (h * 64.0) as i64;
     let mut open = BinaryHeap::from([Reverse((key(floor), from.x, from.y))]);
     let mut came = HashMap::from([(from, from)]);
-    for _ in 0..500 {
+    for _ in 0..ESCAPE {
         let Reverse((h, x, z)) = open.pop()?;
         let at = IVec2::new(x, z);
         if h < key(floor) {
