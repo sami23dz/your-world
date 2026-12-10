@@ -866,8 +866,8 @@ mod tests {
     fn rivers_run_downhill_to_the_sea() {
         let g = generator(7).with_recipe(LATEST);
         let (mut rivers, mut falls, mut to_sea, mut high) = (0, 0, 0, 0);
-        for x in -8..8 {
-            for z in -8..8 {
+        for x in -20..20 {
+            for z in -20..20 {
                 let levels = g.river_levels(IVec2::new(x, z));
                 if levels.len() < 2 {
                     continue;

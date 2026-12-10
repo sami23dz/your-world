@@ -27,7 +27,7 @@ impl Generator {
     /// Continents are about 6,000 blocks across, with small islands out at sea.
     pub(super) fn continent(&self, x: f32, z: f32) -> f32 {
         let big = fbm(self.salt(106), x / 3200.0, z / 3200.0, 4) * 1.5;
-        let isles = smooth(0.28, 0.4, fbm(self.salt(121), x / 380.0, z / 380.0, 3)) * 0.5 - 0.2;
+        let isles = smooth(0.28, 0.4, fbm(self.salt(121), x / 380.0, z / 380.0, 3)) * 0.32 - 0.2;
         (big + CONTINENT_SHIFT).max(isles)
     }
 
