@@ -43,7 +43,7 @@ pub struct TreeBox {
     pub min: Vec3,
     pub max: Vec3,
     pub leaves: bool,
-    pub pine: bool,
+    pub species: Species,
 }
 
 /// Size classes of trees, as in `SIZES`.
@@ -55,12 +55,11 @@ pub const TOWER: usize = 2;
 pub struct Generator {
     pub seed: u64,
     recipe: u32,
-    pine_leaves: u8,
+    /// Log and leaf block of each `Species`.
+    species_blocks: [(u8, u8); 5],
     grass: u8,
     dirt: u8,
     stone: u8,
-    wood: u8,
-    leaves: u8,
     sand: u8,
     water: u8,
     snow: u8,
@@ -99,12 +98,30 @@ fn smooth(from: f32, to: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Which kind of tree grows at a spot.
-#[derive(Clone, Copy, PartialEq)]
-enum Species {
+/// Which kind of tree grows at a spot. Each has its own log and leaf blocks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Species {
     Oak,
+    /// Spruce and pine.
     Pine,
     Acacia,
+    Birch,
+    Jungle,
+}
+
+impl Species {
+    pub const ALL: [Species; 5] = [Species::Oak, Species::Pine, Species::Acacia, Species::Birch, Species::Jungle];
+
+    /// Names of the log and leaf blocks.
+    pub fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Species::Oak => ("wood", "leaves"),
+            Species::Pine => ("spruce_log", "pine_leaves"),
+            Species::Acacia => ("acacia_log", "acacia_leaves"),
+            Species::Birch => ("birch_log", "birch_leaves"),
+            Species::Jungle => ("jungle_log", "jungle_leaves"),
+        }
+    }
 }
 
 /// Size classes: grid spacing, chance, and how far a tree can reach sideways.
@@ -130,12 +147,15 @@ impl Generator {
         Generator {
             seed,
             recipe: CLASSIC,
-            pine_leaves: mods.id("pine_leaves"),
+            species_blocks: Species::ALL.map(|s| {
+                let (log, leaves) = s.names();
+                // A mod that lacks a tree's blocks gets oak instead of air.
+                let or_oak = |name: &str, oak: &str| Some(mods.id(name)).filter(|&id| id != 0).unwrap_or_else(|| mods.id(oak));
+                (or_oak(log, "wood"), or_oak(leaves, "leaves"))
+            }),
             grass: mods.id("grass"),
             dirt: mods.id("dirt"),
             stone: mods.id("stone"),
-            wood: mods.id("wood"),
-            leaves: mods.id("leaves"),
             sand: mods.id("sand"),
             water: mods.id("water"),
             snow: mods.id("snow"),
@@ -316,8 +336,11 @@ impl Generator {
     }
 
     /// Block ids of leaves, which the horizon looks past when it reads the ground.
-    pub fn foliage_ids(&self) -> [u8; 2] {
-        [self.leaves, self.pine_leaves]
+    pub fn foliage_ids(&self) -> Vec<u8> {
+        let mut ids: Vec<u8> = self.species_blocks.iter().map(|b| b.1).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     /// Above this height a summit is snow all through, cliffs included.
@@ -443,10 +466,16 @@ impl Generator {
         let dry = dry && column.water <= column.height;
         (dry && unit(salt, gx, 0, gz) < chance * self.trees && !self.cave(x, column.height, z, column))
             .then(|| {
-                let species = if column.biome == Biome::Savanna && size != Size::Tower {
+                let species = if classic {
+                    Species::Oak
+                } else if column.biome == Biome::Jungle {
+                    Species::Jungle
+                } else if column.biome == Biome::Savanna && size != Size::Tower {
                     Species::Acacia
-                } else if !classic && size != Size::Tower && self.is_pine(column.biome, x, z) {
+                } else if size != Size::Tower && self.is_pine(column.biome, x, z) {
                     Species::Pine
+                } else if self.is_birch(column.biome, x, z) {
+                    Species::Birch
                 } else {
                     Species::Oak
                 };
@@ -455,6 +484,17 @@ impl Generator {
     }
 
     /// Pines take over gradually as the climate cools.
+    /// Birches grow in groves: a few among the oaks of the plains, many in the forest.
+    fn is_birch(&self, biome: Biome, x: i32, z: i32) -> bool {
+        let base = match biome {
+            Biome::Plains => 0.05,
+            Biome::Forest => 0.1,
+            _ => return false,
+        };
+        let grove = smooth(-0.1, 0.35, fbm(self.salt(160), x as f32 / 90.0, z as f32 / 90.0, 2));
+        unit(self.salt(161), x, 0, z) < base + grove * if biome == Biome::Forest { 0.6 } else { 0.4 }
+    }
+
     fn is_pine(&self, biome: Biome, x: i32, z: i32) -> bool {
         let temp = self.climate(x as f32, z as f32).0;
         let share = smooth(0.04, -0.09, temp);
@@ -485,7 +525,7 @@ impl Generator {
                         min: Vec3::new(center.x - half, foot.y + low, center.z - half),
                         max: Vec3::new(center.x + half, foot.y + high, center.z + half),
                         leaves,
-                        pine: leaves && pine,
+                        species,
                     });
                 };
                 if species == Species::Acacia {
@@ -545,8 +585,8 @@ impl Generator {
                 for gx in first.x..=last.x {
                     let Some((base, species)) = self.tree_in(class, gx, gz) else { continue };
                     let pine = species == Species::Pine;
-                    let leaves = if pine { self.pine_leaves } else { self.leaves };
-                    let mut brush = Brush { chunk, origin, wood: self.wood, leaves };
+                    let (wood, leaves) = self.species_blocks[species as usize];
+                    let mut brush = Brush { chunk, origin, wood, leaves };
                     let random = hash(self.salt(60), base.x, class as i32, base.z);
                     match size {
                         _ if pine => brush.pine(base, class, random),
@@ -938,7 +978,8 @@ mod tests {
         };
         assert!(has(find(Biome::Desert), g.sand));
         let cold = find(Biome::Pines);
-        assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), g.pine_leaves) || has(cold + IVec2::new(0, d), g.pine_leaves)));
+        let spruce = g.species_blocks[Species::Pine as usize].1;
+        assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), spruce) || has(cold + IVec2::new(0, d), spruce)));
         let peak = (0..250000)
             .map(|i| IVec2::new((i % 500 - 250) * 2, (i / 500 - 250) * 2))
             .find(|p| g.column(p.x * CHUNK + 8, p.y * CHUNK + 8).height > g.sea + 190)

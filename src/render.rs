@@ -104,9 +104,13 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
             let crack = noise(x / 2, y, seed + 18) > 0.975;
             (base, if crack { 0.84 } else { shade })
         }
-        // Wood: broken upright bark; rings on the cut ends.
-        4 => {
-            if face == 1 {
+        // Wood: broken upright bark; rings on the cut ends. 8 is birch: pale bark with dark dashes.
+        4 | 8 => {
+            if face == 1 && block.pattern == 8 {
+                let dash = noise(y, 0, seed + 61) > 0.55 && noise(x / 3 + y, y, seed + 62) > 0.35;
+                let tone = [0.93, 1.0, 1.04, 0.97][((x + (noise(0, y / 4, seed) * 2.0) as u32) % 4) as usize];
+                if dash { ([52.0, 46.0, 42.0], 1.0) } else { (base, tone) }
+            } else if face == 1 {
                 let strip = [0.76, 1.0, 1.1, 0.9][((x + (noise(0, y / 5, seed) * 1.6) as u32) % 4) as usize];
                 let chip = tone([0.84, 0.95, 1.0, 1.1], x, y, seed + 19, (1, 4), 0.7);
                 (base, strip * chip)
@@ -219,7 +223,13 @@ impl Layout {
         }
         for (row, block) in blocks.iter().enumerate() {
             let sets = 1 + (block.pattern == LEAVES) as usize;
-            let wanted = if block.pattern == WATER { 1 } else { VARIANTS };
+            // Ground keeps all its paintings; trees get fewer so many tree blocks fit in the layers.
+            let wanted = match block.pattern {
+                WATER => 1,
+                0 | 2 | 7 => 4,
+                4 | 8 | LEAVES => 3,
+                _ => VARIANTS,
+            };
             // Keep room for one variant of every block still to come.
             let room = LAYER_BUDGET.saturating_sub(total + after[row + 1]) / (3 * sets);
             let count = wanted.min(room.max(1));
@@ -547,7 +557,7 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
                 .rev()
                 .find(|&y| {
                     let id = mesher.cells.get(IVec3::new(x, y, z));
-                    mesher.solid(id) && mesher.pattern(id) != Some(4)
+                    mesher.solid(id) && !matches!(mesher.pattern(id), Some(4 | 8))
                 })
                 .unwrap_or(0);
         }

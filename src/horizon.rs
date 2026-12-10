@@ -21,7 +21,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future},
 };
 
-use crate::generate::{Biome, Generator, HOUSE, SMALL, TOWER};
+use crate::generate::{Biome, Generator, HOUSE, SMALL, Species, TOWER};
 use crate::material::BlockMaterial;
 use crate::noise::unit;
 use crate::player::Player;
@@ -97,7 +97,8 @@ pub struct Palette {
     leaves: [f32; 3],
     pine: [f32; 3],
     snow: [f32; 3],
-    wood: [f32; 3],
+    /// Leaf and log colour of each tree species.
+    trees: [([f32; 3], [f32; 3]); 5],
 }
 
 impl Palette {
@@ -121,7 +122,10 @@ impl Palette {
             leaves: paint("leaves").map(|c| c * 0.75),
             pine: paint("pine_leaves").map(|c| c * 0.75),
             snow: paint("snow"),
-            wood: linear(colors("wood").1),
+            trees: Species::ALL.map(|s| {
+                let (log, leaves) = s.names();
+                (paint(leaves).map(|c| c * 0.75), linear(colors(log).1))
+            }),
         }
     }
 }
@@ -142,8 +146,11 @@ impl Palette {
 
     /// Texture layers of the blocks the land is made of, by name: `layer(name, side)`.
     pub fn with_layers(mut self, layer: impl Fn(&str, bool) -> usize) -> Self {
-        let names = ["grass", "dirt", "stone", "sand", "leaves", "snow", "wood", "pine_leaves"];
-        self.layers = Arc::new(names.map(|n| (n.to_string(), [layer(n, false) as u32 + 1, layer(n, true) as u32 + 1])).into());
+        let base = ["grass", "dirt", "stone", "sand", "snow"];
+        let trees = Species::ALL.into_iter().flat_map(|s| [s.names().0, s.names().1]);
+        self.layers = Arc::new(
+            base.into_iter().chain(trees).map(|n| (n.to_string(), [layer(n, false) as u32 + 1, layer(n, true) as u32 + 1])).collect(),
+        );
         self
     }
 
@@ -224,12 +231,12 @@ type Tops = Vec<Option<(i32, u8, i32)>>;
 pub struct FarEdits {
     chunks: Arc<HashMap<IVec2, (u64, Arc<BTreeMap<(i32, i32, i32), u8>>)>>,
     tops: Arc<Mutex<HashMap<IVec2, (u64, Arc<Tops>)>>>,
-    leaves: [u8; 2],
+    leaves: Vec<u8>,
     water: u8,
 }
 
 /// The highest block that is not air or leaves, as (height, id).
-fn ground(chunk: &Chunk, leaves: [u8; 2], x: i32, z: i32) -> (i32, u8) {
+fn ground(chunk: &Chunk, leaves: &[u8], x: i32, z: i32) -> (i32, u8) {
     for y in (0..chunk.top.min(HEIGHT)).rev() {
         let id = chunk.get(x, y, z);
         if id != 0 && !leaves.contains(&id) {
@@ -240,7 +247,7 @@ fn ground(chunk: &Chunk, leaves: [u8; 2], x: i32, z: i32) -> (i32, u8) {
 }
 
 impl FarEdits {
-    pub fn new(leaves: [u8; 2], water: u8) -> Self {
+    pub fn new(leaves: Vec<u8>, water: u8) -> Self {
         FarEdits { leaves, water, ..FarEdits::default() }
     }
 
@@ -259,7 +266,7 @@ impl FarEdits {
         let mut tops = vec![None; (CHUNK * CHUNK) as usize];
         for z in 0..CHUNK {
             for x in 0..CHUNK {
-                let (before, after) = (ground(&pristine, self.leaves, x, z), ground(&edited, self.leaves, x, z));
+                let (before, after) = (ground(&pristine, &self.leaves, x, z), ground(&edited, &self.leaves, x, z));
                 if before != after {
                     tops[(z * CHUNK + x) as usize] = Some((after.0, after.1, after.0 - before.0));
                 }
@@ -517,12 +524,12 @@ pub fn build_tile(g: &Generator, edits: &FarEdits, level: usize, tile: IVec2, pa
                 continue;
             }
             let (min, max) = (b.min - corner, b.max - corner);
-            let (color, layer) = if b.pine {
-                (palette.pine, palette.tex("pine_leaves", false))
-            } else if b.leaves {
-                (palette.leaves, palette.tex("leaves", false))
+            let (log, crown) = b.species.names();
+            let (leaf_color, log_color) = palette.trees[b.species as usize];
+            let (color, layer) = if b.leaves {
+                (leaf_color, palette.tex(crown, false))
             } else {
-                (palette.wood, palette.tex("wood", true))
+                (log_color, palette.tex(log, true))
             };
             let tinted = tint((color, layer), b.min.x as i32, b.min.z as i32);
             data.cuboid(min, max, if b.leaves { tinted } else { tint((color, layer), 0, 0) }, layer, b.leaves);
