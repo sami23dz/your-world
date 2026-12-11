@@ -56,7 +56,7 @@ pub struct Generator {
     pub seed: u64,
     recipe: u32,
     /// Log and leaf block of each `Species`.
-    species_blocks: [(u8, u8); 5],
+    species_blocks: [(u8, u8); Species::ALL.len()],
     grass: u8,
     dirt: u8,
     stone: u8,
@@ -107,10 +107,15 @@ pub enum Species {
     Acacia,
     Birch,
     Jungle,
+    /// Desert oases.
+    Palm,
+    /// River and lake banks.
+    Willow,
 }
 
 impl Species {
-    pub const ALL: [Species; 5] = [Species::Oak, Species::Pine, Species::Acacia, Species::Birch, Species::Jungle];
+    pub const ALL: [Species; 7] =
+        [Species::Oak, Species::Pine, Species::Acacia, Species::Birch, Species::Jungle, Species::Palm, Species::Willow];
 
     /// Names of the log and leaf blocks.
     pub fn names(self) -> (&'static str, &'static str) {
@@ -120,6 +125,8 @@ impl Species {
             Species::Acacia => ("acacia_log", "acacia_leaves"),
             Species::Birch => ("birch_log", "birch_leaves"),
             Species::Jungle => ("jungle_log", "jungle_leaves"),
+            Species::Palm => ("palm_log", "palm_leaves"),
+            Species::Willow => ("willow_log", "willow_leaves"),
         }
     }
 }
@@ -457,6 +464,9 @@ impl Generator {
             (Biome::Plains, Size::House) => 0.025,
             (Biome::Plains, Size::Tower) => 0.03,
             (Biome::Mountains, Size::Small) => 0.04,
+            // Palms grow only beside water (see `near_water`).
+            (Biome::Desert, Size::Small) if !classic => 0.5,
+            (Biome::Desert, Size::House) if !classic => 0.35,
             _ => 0.0,
         };
         let treeline = if classic { 60 } else { 105 };
@@ -464,10 +474,20 @@ impl Generator {
         let base = IVec3::new(x, column.height, z);
         // No trees hovering over a cave mouth.
         let dry = dry && column.water <= column.height;
-        (dry && unit(salt, gx, 0, gz) < chance * self.trees && !self.cave(x, column.height, z, column))
+        let roll = unit(salt, gx, 0, gz);
+        let oasis = column.biome == Biome::Desert;
+        let willow_land = !classic && size == Size::House && matches!(column.biome, Biome::Plains | Biome::Forest);
+        // Water is only looked for when the roll could use it: palms and willows hug the banks.
+        let wet = (oasis && roll < chance * self.trees || willow_land && roll < 0.45 * self.trees) && self.near_water(x, z);
+        let grows = if oasis { wet } else { roll < chance * self.trees || wet && willow_land };
+        (dry && grows && !self.cave(x, column.height, z, column))
             .then(|| {
                 let species = if classic {
                     Species::Oak
+                } else if oasis {
+                    Species::Palm
+                } else if wet && willow_land {
+                    Species::Willow
                 } else if column.biome == Biome::Jungle {
                     Species::Jungle
                 } else if column.biome == Biome::Savanna && size != Size::Tower {
@@ -483,7 +503,14 @@ impl Generator {
             })
     }
 
-    /// Pines take over gradually as the climate cools.
+    /// Whether open water lies within a few blocks.
+    fn near_water(&self, x: i32, z: i32) -> bool {
+        [(12, 0), (-12, 0), (0, 12), (0, -12), (8, 8), (-8, -8), (8, -8), (-8, 8)].into_iter().any(|(dx, dz)| {
+            let c = self.column(x + dx, z + dz);
+            c.water > c.height
+        })
+    }
+
     /// Birches grow in groves: a few among the oaks of the plains, many in the forest.
     fn is_birch(&self, biome: Biome, x: i32, z: i32) -> bool {
         let base = match biome {
@@ -495,6 +522,7 @@ impl Generator {
         unit(self.salt(161), x, 0, z) < base + grove * if biome == Biome::Forest { 0.6 } else { 0.4 }
     }
 
+    /// Pines take over gradually as the climate cools.
     fn is_pine(&self, biome: Biome, x: i32, z: i32) -> bool {
         let temp = self.climate(x as f32, z as f32).0;
         let share = smooth(0.04, -0.09, temp);
@@ -532,6 +560,19 @@ impl Generator {
                     let (height, wide) = acacia_size(class, random);
                     put(foot, 0.5, 0.0, height, false);
                     put(foot + Vec3::Y * 0.0, wide, height - 0.5, height + 1.5, true);
+                    continue;
+                }
+                if species == Species::Palm {
+                    let (height, wide) = palm_size(class, random);
+                    put(foot, 0.5, 0.0, height, false);
+                    put(foot, wide * 0.9, height - 0.8, height + 1.2, true);
+                    continue;
+                }
+                if species == Species::Willow {
+                    let (height, wide) = willow_size(random);
+                    put(foot, 0.8, 0.0, height, false);
+                    put(foot, wide, height - 1.5, height + 1.8, true);
+                    put(foot, wide * 0.95, height - 4.5, height - 1.5, true);
                     continue;
                 }
                 if species == Species::Birch {
@@ -598,6 +639,8 @@ impl Generator {
                         _ if pine => brush.pine(base, class, random),
                         _ if species == Species::Acacia => brush.acacia(base, class, random),
                         _ if species == Species::Birch => brush.birch(base, class, random),
+                        _ if species == Species::Palm => brush.palm(base, class, random),
+                        _ if species == Species::Willow => brush.willow(base, random),
                         Size::Small if self.recipe != CLASSIC => brush.oak(base, random),
                         Size::Small => brush.small(base, random),
                         Size::House => brush.spreading(base, random),
@@ -648,6 +691,17 @@ fn acacia_size(class: usize, random: u64) -> (f32, f32) {
 fn birch_size(class: usize, random: u64) -> (f32, f32) {
     let (a, b) = (unit(random, 93, 0, 0), unit(random, 94, 0, 0));
     if class == SMALL { (7.0 + a * 3.0, 1.9 + b * 0.5) } else { (11.0 + a * 5.0, 2.6 + b * 0.8) }
+}
+
+/// Height and frond length of a palm.
+fn palm_size(class: usize, random: u64) -> (f32, f32) {
+    let (a, b) = (unit(random, 95, 0, 0), unit(random, 96, 0, 0));
+    if class == SMALL { (6.0 + a * 3.0, 3.6 + b * 0.8) } else { (10.0 + a * 4.0, 4.8 + b * 1.0) }
+}
+
+/// Height and crown radius of a willow (house size only).
+fn willow_size(random: u64) -> (f32, f32) {
+    (6.0 + unit(random, 97, 0, 0) * 3.0, 4.2 + unit(random, 98, 0, 0) * 1.0)
 }
 
 /// Height and widest radius of a conifer.
@@ -724,6 +778,55 @@ impl Brush<'_> {
             self.blob(foot + Vec3::Y * (y as f32 + 0.5), Vec3::new(radius.max(0.6), 0.5, radius.max(0.6)), self.leaves, ragged);
         }
         self.blob(foot + Vec3::Y * (high as f32 + 1.5), Vec3::new(0.5, 1.0, 0.5), self.leaves, 0);
+    }
+
+    /// A palm: a slim curved trunk topped by a ring of long drooping fronds.
+    fn palm(&mut self, base: IVec3, class: usize, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        let (height, length) = palm_size(class, random);
+        let angle = r(1) * std::f32::consts::TAU;
+        let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let top = foot + dir * (1.0 + r(3) * 2.0) + Vec3::Y * height;
+        self.limb(foot - Vec3::Y, foot + dir * 0.2 + Vec3::Y * height * 0.6, top, 0.6, 0.6);
+        self.blob(top + Vec3::Y * 0.5, Vec3::new(1.1, 0.8, 1.1), self.leaves, 0);
+        let fronds = 9;
+        for i in 0..fronds {
+            let a = i as f32 / fronds as f32 * std::f32::consts::TAU + r(10) * 0.4;
+            let out = Vec3::new(a.cos(), 0.0, a.sin());
+            let reach = length * (0.8 + r(20 + i) * 0.3);
+            let mut t = 1.0;
+            while t <= reach {
+                let at = top + out * t + Vec3::Y * (1.3 - 0.16 * t * t / (length / 4.5).max(1.0));
+                self.blob(at, Vec3::new(0.75, 0.45, 0.75), self.leaves, 0);
+                t += 0.9;
+            }
+        }
+    }
+
+    /// A willow: a short thick leaning trunk under a wide low dome, with curtains of leaves
+    /// hanging from its rim.
+    fn willow(&mut self, base: IVec3, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        let (height, wide) = willow_size(random);
+        let angle = r(1) * std::f32::consts::TAU;
+        let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let top = foot + dir * (1.0 + r(3) * 1.5) + Vec3::Y * height;
+        self.limb(foot - Vec3::Y, foot + dir * 0.4 + Vec3::Y * height * 0.5, top, 1.2, 0.9);
+        let fork = foot.lerp(top, 0.6);
+        let out = -dir * (2.0 + r(6) * 1.5);
+        self.limb(fork, fork + out * 0.5, fork + out + Vec3::Y * 2.0, 0.7, 0.6);
+        self.blob(top + Vec3::Y * 0.6, Vec3::new(wide, 1.7, wide), self.leaves, random | 1);
+        let strands = 16;
+        for i in 0..strands {
+            let a = i as f32 / strands as f32 * std::f32::consts::TAU + r(10) * 0.4;
+            let rim = top + Vec3::new(a.cos(), 0.0, a.sin()) * (wide - 0.6 - r(30 + i) * 1.2);
+            let drop = 2 + (r(50 + i) * 3.0) as i32;
+            for k in 1..=drop {
+                self.blob(rim - Vec3::Y * k as f32 + Vec3::Y * 0.4, Vec3::splat(0.8), self.leaves, 0);
+            }
+        }
     }
 
     /// A birch: a slim, straight, slightly leaning trunk under a light, narrow oval crown with a
