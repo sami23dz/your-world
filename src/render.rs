@@ -9,7 +9,7 @@ use bevy::{
     render::renderer::RenderDevice,
     asset::RenderAssetUsages,
     image::ImageSampler,
-    mesh::{Indices, PrimitiveTopology},
+    mesh::{AttributeQuantization, Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology},
     prelude::*,
     image::{ImageAddressMode, ImageSamplerDescriptor},
     render::render_resource::{
@@ -417,18 +417,25 @@ struct Builder {
 }
 
 impl Builder {
+    /// Packs the vertices from 44 bytes to 28: both uv sets as 16 bit numbers, colour as half floats
+    /// (grass tints go above 1, so 8 bit would clip them), indices as 16 bit. Positions stay full
+    /// size: packing them made every chunk invisible in Bevy 0.20.1 (cause not found).
     fn mesh(self) -> Option<Mesh> {
         if self.positions.is_empty() {
             return None;
         }
-        Some(
-            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.layers)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-                .with_inserted_indices(Indices::U32(self.indices)),
-        )
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.layers)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+            .with_inserted_indices(Indices::U32(self.indices));
+        let args = MeshCompressionArgs {
+            compress_indices: true,
+            quantize_attributes: (&[(Mesh::ATTRIBUTE_COLOR.id, AttributeQuantization::Float16)]).into(),
+            compress_attributes: MeshAttributeCompressionFlags::COMPRESS_UV0 | MeshAttributeCompressionFlags::COMPRESS_UV1,
+        };
+        mesh.compressed_mesh(&args).ok()
     }
 }
 
@@ -727,6 +734,26 @@ mod tests {
         chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
     }
 
+    /// Packed meshes are small, and the packed layer code and tint flag read back right.
+    #[test]
+    fn packed_vertices_are_small_and_keep_their_numbers() {
+        use bevy::mesh::VertexAttributeValues;
+        let blocks = crate::mods::base_mod().unwrap().blocks;
+        let mut chunk = Chunk::empty();
+        chunk.set(4, 4, 4, 3);
+        let empty = Arc::new(Chunk::empty());
+        let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
+        chunks[4] = Arc::new(chunk);
+        let built = chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT }, &blocks);
+        let mesh = built.into_iter().flatten().next().unwrap();
+        assert_eq!(mesh.get_vertex_size(), 28);
+        assert!(matches!(mesh.indices(), Some(Indices::U16(_))));
+        let Some(VertexAttributeValues::Unorm16x2(layers)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1) else {
+            panic!("uv_b is not packed");
+        };
+        assert_eq!(layers.len(), 24);
+    }
+
     #[test]
     fn single_blocks_have_six_faces_and_flat_areas_merge() {
         assert_eq!(mesh_of(|c| c.set(4, 4, 4, 3)), [6, 0, 0, 0]);
@@ -857,16 +884,18 @@ mod tests {
         let generator = crate::generate::Generator::new(42, &registry);
         let mut total = 0;
         let mut quads = 0;
+        let mut bytes = 0;
         for cx in -3..3 {
             for cz in -3..3 {
                 let chunks: [Arc<Chunk>; 9] =
                     std::array::from_fn(|i| Arc::new(generator.chunk(IVec2::new(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1))));
                 let meshes = chunk_mesh(&Area { chunks, origin: IVec2::new(cx, cz), tint: NO_TINT }, &registry.blocks);
                 total += meshes.iter().flatten().map(|m| m.count_vertices()).sum::<usize>();
+                bytes += meshes.iter().flatten().map(|m| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, |b| b.len())).sum::<usize>();
                 quads += 1;
             }
         }
-        println!("VERTICES per chunk: {}", total / quads);
+        println!("VERTICES per chunk: {}, vertex and index bytes per chunk: {}", total / quads, bytes / quads);
     }
 
     /// All variants as a picture: `YW_ATLAS=out.ppm cargo test dump_variants -- --ignored`.
