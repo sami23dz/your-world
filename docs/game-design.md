@@ -53,4 +53,4 @@ Why: Sami wants a game where anything he or others imagine can be made, without 
 
 Big grassy lands and hills, big trees, snowy mountains touching clouds, a huge golden desert, sky and fog that feel alive.
 
-- **World generation direction (Sami, 2026-12-11).** Make the generation follow real-world rules as closely as possible instead of tuning numbers again and again; lands bigger than today, mountains less common; real beaches with a shallow shelf, some rocky or cliff coasts. Not planned in detail yet.
+- **World generation direction (Sami, 2026-12-11).** Make the generation follow real-world rules as closely as possible instead of tuning numbers again and again; lands bigger than today, mountains less common; real beaches with a shallow shelf, some rocky or cliff coasts. Decided 2026-12-11: mountains only where tectonic plates collide (long rare ranges, about 5% of land, big lowlands between); continents about 12,000 blocks across; volcanoes later; no "spawn in sight of peaks" rule. Next steps: rivers and erosion for the bigger continents, rain shadow.
