@@ -100,7 +100,10 @@ impl CommandRegistry {
         registry.add("say", "<text>", "Shows a message.", say);
         registry.add("fly", "[on|off]", "Turns flying on or off.", fly);
         registry.add("speed", "<0.1-20|reset>", "Changes how fast you move.", speed);
-        registry.add("wear", "[<slot> <piece|none>]", "Lists your 3D clothes and hair, or puts one on (slots: hair, hat, top, legs, shoes, back).", wear);
+        registry.add("wear", "[<slot> <piece|none> [colour]]", "Lists your 3D clothes and hair, or puts one on (slots: hair, hat, top, legs, shoes, back, neck). Colours: a name like teal, or #rrggbb.", wear);
+        registry.add("paint", "<slot> <colour>", "Recolours what you wear in a slot.", paint);
+        registry.add("skin", "<colour>", "Changes your skin tone: pale, light, medium, tan, dark, deep, or #rrggbb.", skin);
+        registry.add("eyes", "<colour>", "Changes your eye colour.", eyes);
         registry.add("locate", "<biome>", "Finds the nearest biome: ocean, plains, forest, mountains, river, pines, desert.", locate);
         registry
     }
@@ -354,8 +357,30 @@ fn fly(env: &mut Env, args: &[&str]) -> Reply {
 fn wear(env: &mut Env, args: &[&str]) -> Reply {
     match args {
         [] => Ok(env.outfit.describe()),
-        [slot, piece] => env.outfit.wear(slot, piece),
-        _ => Err("Say /wear, or /wear <slot> <piece or none>.".into()),
+        [slot, piece] => env.outfit.wear(slot, piece, None),
+        [slot, piece, colour] => env.outfit.wear(slot, piece, Some(colour)),
+        _ => Err("Say /wear, or /wear <slot> <piece or none> [colour].".into()),
+    }
+}
+
+fn paint(env: &mut Env, args: &[&str]) -> Reply {
+    match args {
+        [slot, colour] => env.outfit.paint(slot, colour),
+        _ => Err("Say /paint <slot> <colour>.".into()),
+    }
+}
+
+fn skin(env: &mut Env, args: &[&str]) -> Reply {
+    match args {
+        [colour] => env.outfit.set_skin(colour),
+        _ => Err("Say /skin <colour>.".into()),
+    }
+}
+
+fn eyes(env: &mut Env, args: &[&str]) -> Reply {
+    match args {
+        [colour] => env.outfit.set_eyes(colour),
+        _ => Err("Say /eyes <colour>.".into()),
     }
 }
 
@@ -377,7 +402,7 @@ fn speed(env: &mut Env, args: &[&str]) -> Reply {
     }
 }
 
-const BIOMES: [Biome; 9] = [
+const BIOMES: [Biome; 10] = [
     Biome::Ocean,
     Biome::Plains,
     Biome::Forest,
@@ -387,6 +412,7 @@ const BIOMES: [Biome; 9] = [
     Biome::Desert,
     Biome::Savanna,
     Biome::Jungle,
+    Biome::Oasis,
 ];
 
 fn biome_named(name: &str) -> Option<Biome> {

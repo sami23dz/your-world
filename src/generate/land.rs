@@ -2,7 +2,7 @@
 //! Every shape comes from smooth weights; only the ground cover and trees are dithered.
 
 use super::{Biome, Column, Generator, smooth};
-use crate::noise::{fbm, noise2, unit};
+use crate::noise::{fbm, hash, noise2, unit};
 use crate::world::HEIGHT;
 
 /// Blocks from the start to the pole (north) and the tropics (south).
@@ -11,6 +11,8 @@ const LATITUDE: f32 = 12000.0;
 const CONTINENT_SHIFT: f32 = -0.14;
 /// How many blocks the middle of a continent stands above its coast.
 const INLAND_RISE: f32 = 20.0;
+/// Oases: one candidate pond per cell of this many blocks.
+const OASIS_CELL: i32 = 260;
 
 impl Generator {
     /// Temperature and moisture, roughly -0.6..0.6. North (negative z) is cold and south is
@@ -70,6 +72,34 @@ impl Generator {
         (floor + (h - floor) * shore, range, shore)
     }
 
+    /// The oasis pond reaching a block: the water surface height, the distance from the pond's
+    /// middle and the pond's radius. Ponds only sit in deep desert, a few per hundred thousand blocks.
+    fn oasis_near(&self, x: i32, z: i32) -> Option<(i32, f32, f32)> {
+        let (cx, cz) = (x.div_euclid(OASIS_CELL), z.div_euclid(OASIS_CELL));
+        for gz in cz - 1..=cz + 1 {
+            for gx in cx - 1..=cx + 1 {
+                let h = hash(self.salt(170), gx, 0, gz);
+                if unit(h, 1, 0, 0) > 0.6 {
+                    continue;
+                }
+                let px = gx * OASIS_CELL + (unit(h, 2, 0, 0) * OASIS_CELL as f32) as i32;
+                let pz = gz * OASIS_CELL + (unit(h, 3, 0, 0) * OASIS_CELL as f32) as i32;
+                let d = (((x - px) as f32).powi(2) + ((z - pz) as f32).powi(2)).sqrt();
+                let pond = 6.5 + unit(h, 4, 0, 0) * 3.5;
+                if d > pond + 12.0 {
+                    continue;
+                }
+                let (wx, wz) = self.warp(px as f32, pz as f32);
+                let (t, m) = self.climate(wx, wz);
+                let level = self.ground(px as f32, pz as f32).round() as i32;
+                if t > 0.14 && m < -0.06 && level >= self.sea + 3 {
+                    return Some((level, d, pond));
+                }
+            }
+        }
+        None
+    }
+
     /// The broad height at a block, which rivers follow downhill.
     pub(super) fn ground(&self, x: f32, z: f32) -> f32 {
         let (wx, wz) = self.warp(x, z);
@@ -86,6 +116,17 @@ impl Generator {
         let river = self.river(x, z, h);
         let height = (river.height.round() as i32).clamp(4, HEIGHT - 40);
         let water = river.level.unwrap_or(self.sea - 1).max(self.sea - 1);
+        // An oasis: a bowl of water, a level shore, then the dunes again.
+        let oasis = self.oasis_near(x, z);
+        let (height, water) = match oasis {
+            Some((level, d, pond)) if d < pond => (level - 3 + ((d / pond).powi(3) * 3.0).round() as i32, level - 1),
+            Some((level, d, pond)) => {
+                let flat = height.clamp(level, (level as f32 + 1.0 + (d - pond) * 0.5).ceil() as i32) as f32;
+                let back = smooth(pond + 6.0, pond + 12.0, d);
+                ((flat + (height as f32 - flat) * back).round() as i32, water)
+            }
+            None => (height, water),
+        };
 
         // Ragged edges: biomes interleave over a wide band instead of meeting on a line.
         let speckle = |salt: u64| {
@@ -110,6 +151,10 @@ impl Generator {
             Biome::Forest
         } else {
             Biome::Plains
+        };
+        let biome = match oasis {
+            Some((_, d, pond)) if biome == Biome::Desert && d < pond + 9.0 => Biome::Oasis,
+            _ => biome,
         };
         Column { height, biome, water }
     }

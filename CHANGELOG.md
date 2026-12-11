@@ -5,6 +5,9 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 ## Unreleased
 
 - Chunk meshes take about 40% less memory: vertices go from 44 to 28 bytes and indices to 16 bit (308 KB per chunk instead of about 500 KB), no change in looks. Positions are not packed yet (C2, optimization item 6, part 1).
+- Desert oases: a rare pond with a grass ring and palms, in a new Oasis biome (C3, asked by Sami).
+- Palms grow beside desert rivers and lakes and willows on plains and forest banks, each with its own log and leaf blocks and shape (C3, asked by Sami).
+- Birch and spruce have their own shapes: a slim birch with a light oval crown and side tufts, a spruce of drooping tiers (C3, asked by Sami).
 - Block variants are now one painting per face that each block turns and flips by its position (grass sides and bark stay upright), instead of 3 to 8 painted copies. Saves texture layers: base blocks use about 63 instead of 222, leaving room for mods (C2, asked by Sami).
 - Texture layers: the game reads the graphics card's real layer limit (256 or more, up to 496) instead of always assuming 256, so mods get more room on phones that allow it (C2, asked by Sami).
 - Every tree type has its own log and leaf blocks with real-life colours: oak, birch (white bark), spruce, acacia, jungle (C3, asked by Sami).
@@ -16,6 +19,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 - Rivers run all the way to the sea across a whole continent (longer limit, and they find a way out of big basins); islands are lower (C3, asked by Sami).
 - World map: continents about 6,000 blocks across with plenty of ocean and islands; land rises gently inland and mountain ranges stand inland. Old worlds change too (C3, asked by Sami).
 - Far grass colour fades over biome edges instead of a hard step (C3, asked by Sami).
+- Avatar pieces from real 3D models: mods ship `.glb` files (hair, clothes, anything) in `outfits/`, one piece per slot, with size limits; the default character is now a plain empty body, and pieces can be recoloured (`/paint`, `/wear <slot> <piece> <colour>`), plus `/skin` and `/eyes` (C1, asked by Sami).
 - 3D hair and clothes: long hair, a cape and a straw hat made of little blocks that swing in the wind, `/wear` to change them, and mods can add pieces in `outfits/` (C1, asked by Sami).
 - Player character: a blocky hooded wanderer with a flapping scarf and backpack, walk/jump/crouch animation, first-person arm and a View button for third person (C1, asked by Sami).
 - Grass is one block whose colour follows the biome (plains, forest, pines) and fades smoothly over biome edges, near and far (C3, asked by Sami).

@@ -35,6 +35,10 @@
   (data (i32.const 256) "birch_leaves")
   (data (i32.const 272) "acacia_leaves")
   (data (i32.const 288) "jungle_leaves")
+  (data (i32.const 304) "palm_log")
+  (data (i32.const 320) "palm_leaves")
+  (data (i32.const 336) "willow_log")
+  (data (i32.const 352) "willow_leaves")
   ;; A log: top and bottom are the cut wood, the sides are the bark.
   (func $log (param $name i32) (param $len i32) (param $cut i32) (param $bark i32) (param $pattern i32)
     (drop (call $block (local.get $name) (local.get $len)
@@ -64,6 +68,11 @@
     (call $one (i32.const 256) (i32.const 12) (i32.const 0x78ad3f) (i32.const 5))
     (call $one (i32.const 272) (i32.const 13) (i32.const 0x6f8b3a) (i32.const 5))
     (call $one (i32.const 288) (i32.const 13) (i32.const 0x206b30) (i32.const 5))
+    ;; Palm: ringed grey-brown trunk, bright green fronds. Willow: grey-brown bark, silvery green.
+    (call $log (i32.const 304) (i32.const 8)  (i32.const 0xcdb27a) (i32.const 0x8a7a63) (i32.const 4))
+    (call $log (i32.const 336) (i32.const 10) (i32.const 0xc5ad7e) (i32.const 0x6f6a5c) (i32.const 4))
+    (call $one (i32.const 320) (i32.const 11) (i32.const 0x5f9e3c) (i32.const 5))
+    (call $one (i32.const 352) (i32.const 13) (i32.const 0x86a464) (i32.const 5))
     (call $setting (i32.const 64) (i32.const 9) (f32.const 64))
     (call $setting (i32.const 80) (i32.const 11) (f32.const 22))
     (call $setting (i32.const 96) (i32.const 15) (f32.const 150))
