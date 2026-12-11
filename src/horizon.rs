@@ -98,7 +98,7 @@ pub struct Palette {
     pine: [f32; 3],
     snow: [f32; 3],
     /// Leaf and log colour of each tree species.
-    trees: [([f32; 3], [f32; 3]); 5],
+    trees: [([f32; 3], [f32; 3]); Species::ALL.len()],
 }
 
 impl Palette {

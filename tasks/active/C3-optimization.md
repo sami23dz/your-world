@@ -4,8 +4,8 @@ Taken over by C2, 2026-12-10 (stale 3 days, Sami's OK). Rounds 1 and item 7 stay
 
 - **Owner:** C3 (session started 2026-12-07)
 - **Goal:** the game runs smoother and loads faster on Sami's phone.
-- **Areas / files I will touch:** none right now. Claim files again before the next item.
-- **Branch:** none (round 1 merged in PR #13, item 7 in PR #22)
+- **Now working (C2, item 6, packed vertices):** `src/render.rs` (mesh building), `src/material.rs`, `src/blocks.wesl`, `src/prepass.wesl`, `src/horizon.rs` only if it has to follow. Not touching avatars, sky, particles.
+- **Branch:** `claude/packed-vertices` (round 1 merged in PR #13, item 7 in PR #22)
 
 ## Plan
 
@@ -25,7 +25,7 @@ Round 2 (saved for later, not started, ask Sami first):
 ## Status
 
 - Done: round 1 (Sami says FPS looks much better on his phone, not measured) and item 7, compressed chunks (64 KB to 4.7 KB per chunk).
-- In progress: nothing yet (C2 taking over; item to be chosen by Sami).
+- In progress: item 6 packed vertices (C2, started 2026-12-11, Sami said yes).
 - Not tested: item 7 on a phone.
 
 ## Next steps (so anyone can continue)

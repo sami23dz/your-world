@@ -36,7 +36,7 @@ pub fn seconds(name: &str) -> f32 {
         "sand" => 0.45,
         "dirt" => 0.55,
         "grass" => 0.65,
-        "wood" | "birch_log" | "spruce_log" | "acacia_log" | "jungle_log" => 1.2,
+        name if name == "wood" || name.ends_with("_log") => 1.2,
         "stone" => 2.0,
         "water" => 0.0,
         _ => 1.0,
