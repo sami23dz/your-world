@@ -13,6 +13,8 @@ const CONTINENT_SHIFT: f32 = -0.14;
 const INLAND_RISE: f32 = 20.0;
 /// Oases: one candidate pond per cell of this many blocks.
 const OASIS_CELL: i32 = 260;
+/// How many blocks a gentle coast lifts the seabed near the shore, making a shallow shelf and a flat beach.
+const BEACH_LIFT: f32 = 19.0;
 
 impl Generator {
     /// Temperature and moisture, roughly -0.6..0.6. North (negative z) is cold and south is
@@ -69,7 +71,22 @@ impl Generator {
         h += smooth(0.0, 0.5, continent) * INLAND_RISE;
         let shore = smooth(-0.22, 0.05, continent);
         let floor = sea - 24.0 + rolling * 6.0;
-        (floor + (h - floor) * shore, range, shore)
+        (self.shoreline(wx, wz, continent, floor + (h - floor) * shore), range, shore)
+    }
+
+    /// Shapes the coast. Left alone, the ground drops 25 blocks within about 50 blocks of the
+    /// coast, so the sand is 3 blocks wide. Near the coast, everything below about 6 above
+    /// the sea is lifted, the lowest most: that makes a shallow shelf offshore and stretches
+    /// the band around sea level into a long gentle beach. Some coasts stay steep cliffs.
+    fn shoreline(&self, wx: f32, wz: f32, continent: f32, height: f32) -> f32 {
+        let near = smooth(-0.19, -0.10, continent) * (1.0 - smooth(0.10, 0.35, continent));
+        if near <= 0.0 {
+            return height;
+        }
+        let cliffs = smooth(0.4, 0.62, fbm(self.salt(180), wx / 800.0, wz / 800.0, 2));
+        let lift = BEACH_LIFT * near * (1.0 - cliffs * 0.9);
+        let above = smooth(-24.0, 6.0, height - self.sea as f32);
+        height + lift * (1.0 - above)
     }
 
     /// The oasis pond reaching a block: the water surface height, the distance from the pond's

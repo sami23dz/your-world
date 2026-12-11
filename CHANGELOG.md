@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Real beaches: coasts get a shallow shelf and a gentle sandy slope (median 10 blocks of sand instead of 3), and fewer cliffs (C3, asked by Sami).
 - Chunk meshes take about 40% less memory: vertices go from 44 to 28 bytes and indices to 16 bit (308 KB per chunk instead of about 500 KB), no change in looks. Positions are not packed yet (C2, optimization item 6, part 1).
 - Desert oases: a rare pond with a grass ring and palms, in a new Oasis biome (C3, asked by Sami).
 - Palms grow beside desert rivers and lakes and willows on plains and forest banks, each with its own log and leaf blocks and shape (C3, asked by Sami).

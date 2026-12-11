@@ -1044,6 +1044,34 @@ mod tests {
     }
 
     #[test]
+    fn coasts_have_beaches_and_most_are_not_cliffs() {
+        let g = generator(7).with_recipe(LATEST);
+        let sea = g.sea;
+        let (mut widths, mut cliffs) = (Vec::new(), 0);
+        for z in (-3000..3000).step_by(240) {
+            let mut prev = g.column(-3000, z).height - sea;
+            for x in -2999..3000 {
+                let h = g.column(x, z).height - sea;
+                if prev < 0 && h >= 0 {
+                    let mut w = 0;
+                    while g.column(x + w, z).height - sea <= 1 && w < 200 {
+                        w += 1;
+                    }
+                    let up = (0..5).map(|k| g.column(x + k, z).height - sea).max().unwrap_or(0);
+                    cliffs += (up > 4) as usize;
+                    widths.push(w);
+                }
+                prev = h;
+            }
+        }
+        widths.sort();
+        let median = widths[widths.len() / 2];
+        // Before the shoreline shaping the median was 3 and 3 in 10 coasts were cliffs.
+        assert!(median >= 6, "median beach {median} over {} coasts", widths.len());
+        assert!(cliffs * 6 < widths.len(), "{cliffs} cliffs in {} coasts", widths.len());
+    }
+
+    #[test]
     fn a_desert_oasis_has_a_pond_a_grass_ring_and_palms() {
         let g = generator(7).with_recipe(LATEST);
         let (mut ponds, mut ring) = (0, 0);
