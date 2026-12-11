@@ -1,2 +1,3 @@
 name = "Voxel hair"
 slot = "hair"
+front = "+z"

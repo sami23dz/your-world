@@ -173,10 +173,10 @@ pub fn parse(id: &str, text: &str, png: &[u8]) -> Result<Piece, String> {
     Ok(piece)
 }
 
-/// The `name`, `slot` and `color` lines of a `.toml` that sits next to a `.glb`.
-fn meta(text: &str) -> Result<(String, String, [u8; 3]), String> {
+/// The `name`, `slot`, `color`, `scale` and `front` lines of a `.toml` that sits next to a `.glb`.
+fn meta(text: &str) -> Result<crate::avatar::Meta, String> {
     use crate::package::{parse_string, strip_comment};
-    let (mut name, mut slot, mut color) = (None, None, [255; 3]);
+    let (mut name, mut slot, mut color, mut scale, mut plus_z_front) = (None, None, [255; 3], 1.0, false);
     for (n, raw) in text.lines().enumerate() {
         let line = strip_comment(raw).trim();
         let Some((key, value)) = line.split_once('=') else { continue };
@@ -185,6 +185,8 @@ fn meta(text: &str) -> Result<(String, String, [u8; 3]), String> {
             "name" => name = Some(value),
             "slot" => slot = Some(value),
             "color" => color = numbers::<3>(&value, "color")?.map(|c| c.clamp(0.0, 255.0) as u8),
+            "scale" => scale = numbers::<1>(&value, "scale")?[0].clamp(0.1, 4.0),
+            "front" => plus_z_front = value == "+z",
             _ => {}
         }
     }
@@ -192,7 +194,7 @@ fn meta(text: &str) -> Result<(String, String, [u8; 3]), String> {
     if !SLOTS.contains(&slot.as_str()) {
         return Err(format!("slot '{slot}' must be one of {}", SLOTS.join(", ")));
     }
-    Ok((name.unwrap_or_default(), slot, color))
+    Ok(crate::avatar::Meta { name: name.unwrap_or_default(), slot, color, scale, plus_z_front })
 }
 
 /// Reads every `outfits/<id>.toml` of a package, with its `<id>.glb` (a 3D model) or its `<id>.png`
@@ -206,9 +208,12 @@ pub fn read_folder(dir: &Path, out: &mut Vec<Piece>, notes: &mut Vec<String>) {
         let glb = path.with_extension("glb");
         let result = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| {
             if glb.exists() {
-                let (name, slot, color) = meta(&text)?;
+                let mut meta = meta(&text)?;
+                if meta.name.is_empty() {
+                    meta.name = id.clone();
+                }
                 let bytes = std::fs::read(&glb).map_err(|e| format!("{id}.glb: {e}"))?;
-                crate::avatar::read(&id, if name.is_empty() { &id } else { &name }, &slot, color, &bytes)
+                crate::avatar::read(&id, &meta, &bytes)
             } else {
                 let png = std::fs::read(path.with_extension("png")).map_err(|e| format!("{id}.png: {e}"))?;
                 parse(&id, &text, &png)
@@ -335,7 +340,7 @@ fn cape() -> Piece {
     const RED: Rgba = [150, 40, 52, 255];
     const GOLD: Rgba = [232, 190, 92, 255];
     let mut a = Shelf::new();
-    let body = a.boxed([-4.5, -3.0, 5.6], [9, 15, 1]);
+    let body = a.boxed([-4.5, -3.0, 2.6], [9, 15, 1]);
     let mut sheet = Sheet::new(64, 64, |x, y| {
         let c = if (x + y) % 2 == 0 { 0 } else { 10 };
         let k = (noise(x, y, 3) % 9) as u8;
@@ -348,14 +353,14 @@ fn cape() -> Piece {
         let (dx, dy) = (x.abs_diff(w / 2), y.abs_diff(6));
         (face == 1 && dx + dy <= 2 && dx + dy != 1).then_some(GOLD)
     });
-    finish("cape", "Short cape", "back", [255; 3], vec![part(Attach::Body, [0.0, 12.0, 5.6], 0.45, vec![body])], sheet)
+    finish("cape", "Short cape", "back", [255; 3], vec![part(Attach::Body, [0.0, 12.0, 2.6], 0.45, vec![body])], sheet)
 }
 
 fn straw_hat() -> Piece {
     const STRAW: Rgba = [226, 190, 104, 255];
     let mut a = Shelf::new();
-    let crown = a.boxed([-4.0, 10.0, -4.0], [8, 4, 8]);
-    let brim = a.boxed([-7.0, 9.5, -7.0], [14, 1, 14]);
+    let crown = a.boxed([-4.0, 9.0, -4.0], [8, 4, 8]);
+    let brim = a.boxed([-7.0, 8.5, -7.0], [14, 1, 14]);
     let mut sheet = Sheet::new(64, 64, |x, y| {
         let d = if (x / 2 + y) % 2 == 0 { 0 } else { 22 };
         let k = (noise(x, y, 4) % 11) as u8;
@@ -545,10 +550,10 @@ fn apply(
             if let Some((parent, _)) = joints.iter().find(|(_, j)| **j == p.attach.joint()) {
                 put(parent, Vec3::ZERO);
             }
-            // The arm you see in first person wears the right sleeve too (its middle is 5 pixels below the shoulder).
+            // The arm you see in first person wears the right sleeve too (its middle is 4 pixels below the shoulder).
             if p.attach == Attach::ArmRight {
                 if let Ok(arm) = first_person.single() {
-                    put(arm, Vec3::Y * 5.0);
+                    put(arm, Vec3::Y * 4.0);
                 }
             }
         }
@@ -712,7 +717,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("outfits")).unwrap();
         let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/mods/examples/sample-avatar/outfits/");
         std::fs::copy(format!("{sample}voxel_hair.glb"), dir.join("outfits/voxel_hair.glb")).unwrap();
-        std::fs::write(dir.join("outfits/voxel_hair.toml"), "name = \"Voxel hair\"\nslot = \"hair\"\ncolor = \"200 180 160\"\n").unwrap();
+        std::fs::write(dir.join("outfits/voxel_hair.toml"), "name = \"Voxel hair\"\nslot = \"hair\"\ncolor = \"200 180 160\"\nfront = \"+z\"\n").unwrap();
         std::fs::write(dir.join("outfits/nope.toml"), "slot = \"hair\"\n").unwrap();
         std::fs::write(dir.join("outfits/nope.glb"), b"junk").unwrap();
         std::fs::write(dir.join("outfits/noslot.toml"), "name = \"x\"\n").unwrap();

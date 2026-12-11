@@ -1,11 +1,13 @@
 //! Reads a 3D avatar piece from a `.glb` file: real geometry instead of boxes, for pieces made in
 //! Blockbench, MagicaVoxel (exported as glTF) or any other modelling tool.
 //!
-//! How to build one (all sizes in metres, the character is 1.8 tall and faces glTF's usual +Z):
+//! How to build one (all sizes in metres, the character is 1.8 tall and faces -Z like Minecraft;
+//! `front = "+z"` in the toml for models that face +Z, as most tools export):
 //! - Model the piece around a standing character: hair around the head, a hoodie around the body.
 //! - Put every mesh in a node (group) whose name starts with the body part it moves with:
 //!   `head`, `body`, `arm_left`, `arm_right`, `leg_left` or `leg_right`. Nodes inside such a node
 //!   move with it too. A hoodie has a `body` node and two arm nodes.
+//! - A model made in Blockbench (16 units = 1 m, so 32 units = 2 m) needs `scale = "0.9"` in its toml.
 //! - Optional words after the name: `swing=0.4` (blown back by wind, 0 = stiff) and
 //!   `hinge=x,y,z` (where it swings from, in the model's own coordinates; default the joint).
 //!   Example node name: `head swing=0.4 hinge=0,1.7,0.1`.
@@ -59,18 +61,18 @@ impl Model {
 /// Where each body part's joint sits in a standing model, in pixels (feet at y = 0, game axes).
 fn pivot(attach: Attach) -> Vec3 {
     match attach {
-        Attach::Head => Vec3::new(0.0, 23.0, 0.0),
-        Attach::Body => Vec3::new(0.0, 11.0, 0.0),
+        Attach::Head => Vec3::new(0.0, 24.0, 0.0),
+        Attach::Body => Vec3::new(0.0, 12.0, 0.0),
         Attach::ArmRight => Vec3::new(6.0, 22.0, 0.0),
         Attach::ArmLeft => Vec3::new(-6.0, 22.0, 0.0),
-        Attach::LegRight => Vec3::new(2.0, 11.0, 0.0),
-        Attach::LegLeft => Vec3::new(-2.0, 11.0, 0.0),
+        Attach::LegRight => Vec3::new(2.0, 12.0, 0.0),
+        Attach::LegLeft => Vec3::new(-2.0, 12.0, 0.0),
     }
 }
 
-/// A glTF point (metres, +Z front) in game pixels (-Z front).
+/// A point in metres in game pixels.
 fn to_pixels(p: Vec3) -> Vec3 {
-    Vec3::new(-p.x, p.y, -p.z) * PIXELS
+    p * PIXELS
 }
 
 struct Settings {
@@ -97,8 +99,24 @@ fn settings(name: &str) -> Option<Settings> {
     Some(s)
 }
 
-/// Reads a piece from the bytes of a `.glb`. `slot`, `name` and `color` come from its `.toml`.
-pub fn read(id: &str, name: &str, slot: &str, color: [u8; 3], bytes: &[u8]) -> Result<Piece, String> {
+/// What the `.toml` next to a `.glb` says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meta {
+    pub name: String,
+    pub slot: String,
+    pub color: [u8; 3],
+    /// 1.0 for metres; 0.9 for a Blockbench model (16 units = 1 m, so 2 m tall).
+    pub scale: f32,
+    /// The model faces +Z (glTF's usual) instead of -Z (Minecraft and Blockbench).
+    pub plus_z_front: bool,
+}
+
+/// Reads a piece from the bytes of a `.glb`.
+pub fn read(id: &str, meta: &Meta, bytes: &[u8]) -> Result<Piece, String> {
+    let Meta { name, slot, color, scale, plus_z_front } = meta;
+    let (scale, color) = (*scale, *color);
+    // glTF files from Blender and most tools face +Z; Blockbench keeps Minecraft's -Z.
+    let flip = if *plus_z_front { Vec3::new(-1.0, 1.0, -1.0) } else { Vec3::ONE };
     if bytes.len() > MAX_FILE {
         return Err(format!("file is {} KiB, the limit is {} KiB", bytes.len() / 1024, MAX_FILE / 1024));
     }
@@ -117,7 +135,7 @@ pub fn read(id: &str, name: &str, slot: &str, color: [u8; 3], bytes: &[u8]) -> R
         let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         let owner = match node.name().and_then(settings) {
             Some(s) => {
-                let hinge = s.hinge.map_or(pivot(s.attach), to_pixels);
+                let hinge = s.hinge.map_or(pivot(s.attach), |h| to_pixels(h * scale * flip));
                 owners.push((s, hinge, Model::default()));
                 Some(owners.len() - 1)
             }
@@ -178,13 +196,13 @@ pub fn read(id: &str, name: &str, slot: &str, color: [u8; 3], bytes: &[u8]) -> R
                 let hinge = owners[owner].1;
                 let mut local = Model { indices, ..Default::default() };
                 for (i, p) in positions.iter().enumerate() {
-                    let at = world.transform_point3(Vec3::from(*p));
+                    let at = world.transform_point3(Vec3::from(*p)) * scale;
                     if !at.is_finite() || at.x.abs() > MAX_REACH || at.z.abs() > MAX_REACH || !(-1.0..=MAX_REACH + 1.0).contains(&at.y) {
                         return Err(format!("a point is at {at:.1} m, the limit is {MAX_REACH} m around the body"));
                     }
-                    local.positions.push((to_pixels(at) - hinge).to_array());
+                    local.positions.push((to_pixels(at * flip) - hinge).to_array());
                     let n = normals.get(i).map_or(Vec3::Y, |n| world_normal.transform_vector3(Vec3::from(*n)).normalize_or_zero());
-                    local.normals.push(Vec3::new(-n.x, n.y, -n.z).to_array());
+                    local.normals.push((n * flip).to_array());
                     local.uvs.push(uvs[i]);
                     local.colors.push(colors[i].zip_with_factor(factor));
                 }
@@ -297,7 +315,7 @@ mod tests {
     const TRI: [[f32; 3]; 3] = [[0.0, 1.5, 0.0], [0.1, 1.5, 0.0], [0.0, 1.6, 0.1]];
 
     fn read_one(bytes: &[u8]) -> Result<Piece, String> {
-        read("t", "Test", "hair", [255; 3], bytes)
+        read("t", &Meta { name: "Test".into(), slot: "hair".into(), color: [255; 3], scale: 1.0, plus_z_front: true }, bytes)
     }
 
     #[test]
@@ -312,8 +330,8 @@ mod tests {
         assert!((front + 0.1 * PIXELS).abs() < 1e-3, "{front}");
         // glTF's +X is the character's left, which is -X in the game.
         assert!(m.positions[1][0] < m.positions[0][0]);
-        // Positions are relative to the joint (head pivot 23 px up): 1.5 m is 26.7 px.
-        assert!((m.positions[0][1] - (1.5 * PIXELS - 23.0)).abs() < 1e-3);
+        // Positions are relative to the joint (head pivot 24 px up): 1.5 m is 26.7 px.
+        assert!((m.positions[0][1] - (1.5 * PIXELS - 24.0)).abs() < 1e-3);
         assert_eq!(p.parts[0].hinge, [0.0; 3]);
     }
 
@@ -340,7 +358,7 @@ mod tests {
     #[test]
     fn the_sample_voxel_hair_loads_within_the_limits() {
         let bytes = include_bytes!("../mods/examples/sample-avatar/outfits/voxel_hair.glb");
-        let p = read("voxel_hair", "Voxel hair", "hair", [255; 3], bytes).unwrap();
+        let p = read("voxel_hair", &Meta { name: "Voxel hair".into(), slot: "hair".into(), color: [255; 3], scale: 1.0, plus_z_front: true }, bytes).unwrap();
         assert_eq!(p.parts.len(), 2);
         assert!(p.parts.iter().all(|q| q.attach == Attach::Head));
         assert_eq!(p.parts.iter().map(|q| q.swing).fold(0.0, f32::max), 0.4);

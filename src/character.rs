@@ -36,10 +36,10 @@ enum Part {
 /// Size in pixels (width, height, depth) and where the part's six faces sit in the atlas.
 fn layout(part: Part) -> ([usize; 3], [usize; 2]) {
     match part {
-        Part::Head => ([9, 9, 9], [0, 0]),
+        Part::Head => ([8, 8, 8], [0, 0]),
         Part::Body => ([8, 12, 4], [0, 18]),
         Part::Arm => ([4, 12, 4], [36, 0]),
-        Part::Leg => ([4, 11, 4], [0, 34]),
+        Part::Leg => ([4, 12, 4], [0, 34]),
     }
 }
 
@@ -195,12 +195,11 @@ pub fn skin_pixels(looks: Looks) -> Vec<u8> {
             return if (face == 2 || face == 3) && y == 4 && (x == 0 || x == w - 1) { shade } else { tone };
         }
         match (x, y) {
-            (1..=3, 3) | (5..=7, 3) => BROW,
-            (1, 4) | (7, 4) => WHITE,
-            (2..=3, 4) | (5..=6, 4) => iris,
-            (2, 5) | (6, 5) => shade,
-            (4, 6) => shade,
-            (3..=5, 7) => deep,
+            (1..=2, 3) | (5..=6, 3) => BROW,
+            (1, 4) | (6, 4) => WHITE,
+            (2, 4) | (5, 4) => iris,
+            (3..=4, 5) => shade,
+            (3..=4, 6) => deep,
             _ => tone,
         }
     });
@@ -369,7 +368,7 @@ fn setup(
 
     // The pivots sit at the joints; the boxes hang off them.
     let root = commands.spawn((Body, Walker::default(), Transform::default(), Visibility::Hidden)).id();
-    let torso = commands.spawn((Joint::Torso, at(0.0, 11.0, 0.0), Visibility::Inherited)).id();
+    let torso = commands.spawn((Joint::Torso, at(0.0, 12.0, 0.0), Visibility::Inherited)).id();
     commands.entity(root).add_child(torso);
     let spawn = |commands: &mut Commands, parent: Entity, joint: Joint, pivot: Vec3, offset: Vec3, mesh: Mesh3d| {
         let pivot = commands.spawn((joint, Transform::from_translation(pivot * PX), Visibility::Inherited)).id();
@@ -378,16 +377,16 @@ fn setup(
         commands.entity(parent).add_child(pivot);
         pivot
     };
-    // Pivot positions are relative to the parent: the torso pivot is at the hips (y = 11).
+    // Pivot positions are relative to the parent: the torso pivot is at the hips (y = 12).
     commands.entity(torso).with_children(|c| {
         c.spawn((mesh(Part::Body), m(), at(0.0, 6.0, 0.0)));
     });
-    spawn(&mut commands, torso, Joint::Head, Vec3::new(0.0, 12.0, 0.0), Vec3::new(0.0, 4.5, 0.0), mesh(Part::Head));
-    spawn(&mut commands, torso, Joint::ArmRight, Vec3::new(6.0, 11.0, 0.0), Vec3::new(0.0, -5.0, 0.0), mesh(Part::Arm));
-    spawn(&mut commands, torso, Joint::ArmLeft, Vec3::new(-6.0, 11.0, 0.0), Vec3::new(0.0, -5.0, 0.0), mesh(Part::Arm));
+    spawn(&mut commands, torso, Joint::Head, Vec3::new(0.0, 12.0, 0.0), Vec3::new(0.0, 4.0, 0.0), mesh(Part::Head));
+    spawn(&mut commands, torso, Joint::ArmRight, Vec3::new(6.0, 10.0, 0.0), Vec3::new(0.0, -4.0, 0.0), mesh(Part::Arm));
+    spawn(&mut commands, torso, Joint::ArmLeft, Vec3::new(-6.0, 10.0, 0.0), Vec3::new(0.0, -4.0, 0.0), mesh(Part::Arm));
     // The legs hang from the hips of the root, not the torso, so leaning does not tilt them.
     for (joint, x) in [(Joint::LegRight, 2.0), (Joint::LegLeft, -2.0)] {
-        spawn(&mut commands, root, joint, Vec3::new(x, 11.0, 0.0), Vec3::new(0.0, -5.5, 0.0), mesh(Part::Leg));
+        spawn(&mut commands, root, joint, Vec3::new(x, 12.0, 0.0), Vec3::new(0.0, -6.0, 0.0), mesh(Part::Leg));
     }
 
     // First person: just the right arm, low on the right of the view.
@@ -610,7 +609,7 @@ mod tests {
 
     #[test]
     fn the_body_is_about_as_tall_as_the_player() {
-        let height = 11.0 + 12.0 + 9.0;
+        let height = 12.0 + 12.0 + 8.0;
         assert!((height * PX - crate::world::STAND_HEIGHT).abs() < 1e-4);
     }
 
