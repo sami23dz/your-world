@@ -21,6 +21,10 @@ Infinite seeded world, saving, day and night, flowing water, sky and haze, sun s
 
 Worlds screen: a list of worlds, New world and Edit forms with tabs (name, seed, mods per world, game mode), duplicate and delete (see `systems/menu-and-settings.md`).
 
+## Known bugs
+
+- **See-through mountain before a cave (reported by Sami).** Near a hill or mountain you can see past it, and the inside of a cave only loads when you are very close. Suspected cause (not reproduced): the far terrain (`horizon.rs`) is a surface heightmap with no cave interiors and starts only beyond the loaded chunks, so a cave mouth in a not-yet-loaded chunk shows the horizon shell or what is behind it. Needs its own task.
+
 ## Ideas nobody is assigned to
 
 Suggested by workers, not decided by Sami:
