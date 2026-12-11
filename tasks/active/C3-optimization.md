@@ -4,8 +4,8 @@ Taken over by C2, 2026-12-10 (stale 3 days, Sami's OK). Rounds 1 and item 7 stay
 
 - **Owner:** C3 (session started 2026-12-07)
 - **Goal:** the game runs smoother and loads faster on Sami's phone.
-- **Areas / files I will touch:** none after PR for item 6 part 1 (`src/render.rs`). Claim again before the next item.
-- **Branch:** `claude/packed-vertices` (round 1 merged in PR #13, item 7 in PR #22)
+- **Now working (C2, item 6 part 2, custom vertex shader for chunk meshes, Sami asked for it):** `src/render.rs` (mesh building), `src/material.rs`, `src/blocks.wesl`, `src/prepass.wesl`, new vertex shader file; `src/horizon.rs` only if it has to follow. Not touching avatars, world generation, sky, particles.
+- **Branch:** `claude/chunk-vertex-shader` (round 1 merged in PR #13, item 7 in PR #22)
 
 ## Plan
 
