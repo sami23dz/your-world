@@ -241,6 +241,7 @@ fn run(
     mut clock: ResMut<Clock>,
     mut player: Single<&mut Player>,
     mut outfit: ResMut<crate::outfit::Outfit>,
+    mut objects: ResMut<crate::objects::Objects>,
     mut screen: ResMut<Screen>,
     mut log: ResMut<ConsoleLog>,
     mut focus: ResMut<InputFocus>,
@@ -263,7 +264,7 @@ fn run(
             log.history.remove(0);
         }
     }
-    let mut env = Env { terrain: &mut terrain, clock: &mut clock, player: &mut player, blocks: &blocks.0, outfit: &mut outfit };
+    let mut env = Env { terrain: &mut terrain, clock: &mut clock, player: &mut player, blocks: &blocks.0, outfit: &mut outfit, objects: &mut objects };
     let (reply, ok) = match execute(&registry, &line, &mut env) {
         Ok(text) => (text, true),
         Err(text) => (text, false),

@@ -20,6 +20,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 | `player.rs`, `controls.rs` | The player, touch controls, keyboard, HUD. |
 | `menu.rs`, `settings.rs`, `settings_ui.rs` | Main menu, settings and their screens. |
 | `worlds.rs`, `worlds_ui.rs` | The worlds on disk (list, create, rename, duplicate, delete, per-world mod list) and their screens. |
+| `shapes.rs`, `objects.rs`, `object_render.rs` | Free-shape objects in grid cells (not blocks): the shape kit, the store, the renderer, the thin tree. See `systems/objects.md`. |
 | `save.rs` | Saving a world. |
 | `mods.rs`, `package.rs` | WebAssembly mods and mod packages. See `mods.md`. |
 
