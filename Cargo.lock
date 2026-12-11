@@ -7083,6 +7083,7 @@ name = "yourworld"
 version = "0.16.0"
 dependencies = [
  "bevy",
+ "gltf",
  "png",
  "wasmtime",
 ]

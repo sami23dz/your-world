@@ -1,0 +1,5 @@
+id = "sample-avatar"
+name = "Sample avatar piece"
+version = "1.0"
+description = "Example package: a hair piece made of small voxels, as a .glb. See docs/mods.md."
+weight = "light"

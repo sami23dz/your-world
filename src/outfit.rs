@@ -45,7 +45,7 @@ pub enum Attach {
 }
 
 impl Attach {
-    fn parse(text: &str) -> Option<Attach> {
+    pub(crate) fn parse(text: &str) -> Option<Attach> {
         Some(match text {
             "head" => Attach::Head,
             "body" => Attach::Body,
@@ -83,6 +83,8 @@ pub struct PiecePart {
     pub hinge: [f32; 3],
     pub swing: f32,
     pub boxes: Vec<PieceBox>,
+    /// Real geometry (from a .glb) instead of boxes.
+    pub model: Option<crate::avatar::Model>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +112,7 @@ pub fn parse(id: &str, text: &str, png: &[u8]) -> Result<Piece, String> {
     let (w, h, pixels) = crate::package::decode_png_any(png, MAX_TEXTURE).map_err(|e| format!("texture {e}"))?;
     let mut piece = Piece { id: id.into(), name: id.into(), slot: String::new(), color: [255; 3], parts: Vec::new(), texture: [w as usize, h as usize], pixels };
     // Lines before the first `attach` belong to the first part.
-    let mut part = PiecePart { attach: Attach::Head, hinge: [0.0; 3], swing: 0.0, boxes: Vec::new() };
+    let mut part = PiecePart { attach: Attach::Head, hinge: [0.0; 3], swing: 0.0, boxes: Vec::new(), model: None };
     let mut attached = false;
     for (n, raw) in text.lines().enumerate() {
         let line = strip_comment(raw).trim();
@@ -129,7 +131,7 @@ pub fn parse(id: &str, text: &str, png: &[u8]) -> Result<Piece, String> {
                 let name = string()?;
                 let attach = Attach::parse(&name).ok_or(format!("line {at}: attach '{name}' is not a body part"))?;
                 if attached {
-                    piece.parts.push(std::mem::replace(&mut part, PiecePart { attach, hinge: [0.0; 3], swing: 0.0, boxes: Vec::new() }));
+                    piece.parts.push(std::mem::replace(&mut part, PiecePart { attach, hinge: [0.0; 3], swing: 0.0, boxes: Vec::new(), model: None }));
                 } else {
                     part.attach = attach;
                 }
@@ -171,17 +173,47 @@ pub fn parse(id: &str, text: &str, png: &[u8]) -> Result<Piece, String> {
     Ok(piece)
 }
 
-/// Reads every `outfits/<id>.toml` of a package. Problems become notes; the piece is skipped.
+/// The `name`, `slot` and `color` lines of a `.toml` that sits next to a `.glb`.
+fn meta(text: &str) -> Result<(String, String, [u8; 3]), String> {
+    use crate::package::{parse_string, strip_comment};
+    let (mut name, mut slot, mut color) = (None, None, [255; 3]);
+    for (n, raw) in text.lines().enumerate() {
+        let line = strip_comment(raw).trim();
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let value = parse_string(value.trim()).ok_or(format!("line {}: {} must be text in quotes", n + 1, key.trim()))?;
+        match key.trim() {
+            "name" => name = Some(value),
+            "slot" => slot = Some(value),
+            "color" => color = numbers::<3>(&value, "color")?.map(|c| c.clamp(0.0, 255.0) as u8),
+            _ => {}
+        }
+    }
+    let slot = slot.ok_or("slot is missing")?;
+    if !SLOTS.contains(&slot.as_str()) {
+        return Err(format!("slot '{slot}' must be one of {}", SLOTS.join(", ")));
+    }
+    Ok((name.unwrap_or_default(), slot, color))
+}
+
+/// Reads every `outfits/<id>.toml` of a package, with its `<id>.glb` (a 3D model) or its `<id>.png`
+/// (boxes). Problems become notes; the piece is skipped.
 pub fn read_folder(dir: &Path, out: &mut Vec<Piece>, notes: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir.join("outfits")) else { return };
     let mut files: Vec<_> = entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "toml")).collect();
     files.sort();
     for path in files {
         let id = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-        let result = std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|t| Ok((t, std::fs::read(path.with_extension("png")).map_err(|e| format!("{id}.png: {e}"))?)))
-            .and_then(|(t, png)| parse(&id, &t, &png));
+        let glb = path.with_extension("glb");
+        let result = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| {
+            if glb.exists() {
+                let (name, slot, color) = meta(&text)?;
+                let bytes = std::fs::read(&glb).map_err(|e| format!("{id}.glb: {e}"))?;
+                crate::avatar::read(&id, if name.is_empty() { &id } else { &name }, &slot, color, &bytes)
+            } else {
+                let png = std::fs::read(path.with_extension("png")).map_err(|e| format!("{id}.png: {e}"))?;
+                parse(&id, &text, &png)
+            }
+        });
         match result {
             Ok(piece) => out.push(piece),
             Err(why) => notes.push(format!("outfit {id} ignored: {why}")),
@@ -230,15 +262,6 @@ fn noise(x: usize, y: usize, salt: usize) -> u32 {
     let mut n = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263) ^ (salt as u32).wrapping_mul(2_246_822_519);
     n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
     n ^ (n >> 16)
-}
-
-fn grey(v: u8) -> Rgba {
-    [v, v, v, 255]
-}
-
-/// Plain cloth in greys (the piece's colour multiplies it), a little uneven.
-fn cloth(x: usize, y: usize, salt: usize) -> Rgba {
-    grey([226, 216, 206, 232][(noise(x, y, salt) % 4) as usize])
 }
 
 /// Packs the unfolded nets of boxes into a 64x64 texture, row by row.
@@ -301,142 +324,11 @@ impl Sheet {
 }
 
 fn part(attach: Attach, hinge: [f32; 3], swing: f32, boxes: Vec<PieceBox>) -> PiecePart {
-    PiecePart { attach, hinge, swing, boxes }
+    PiecePart { attach, hinge, swing, boxes, model: None }
 }
 
 fn finish(id: &str, name: &str, slot: &str, color: [u8; 3], parts: Vec<PiecePart>, sheet: Sheet) -> Piece {
     Piece { id: id.into(), name: name.into(), slot: slot.into(), color, parts, texture: [sheet.w, sheet.h], pixels: sheet.pixels }
-}
-
-fn messy_hair() -> Piece {
-    let mut a = Shelf::new();
-    let strand = |x: usize, y: usize| -> Rgba {
-        let column = [150u8, 126, 168, 138][(x + y / 5) % 4];
-        let n = (noise(x, y / 2, 1) % 5) as u8 * 6;
-        grey(column.saturating_sub(n))
-    };
-    // The shape that stays put: a cap, the back, the sides and a ragged fringe.
-    let still = vec![
-        a.boxed([-5.0, 8.0, -5.0], [10, 2, 10]),
-        a.boxed([-5.0, 1.5, 3.5], [10, 7, 2]),
-        a.boxed([-5.0, 3.5, -1.5], [1, 5, 6]),
-        a.boxed([4.0, 3.5, -1.5], [1, 5, 6]),
-        a.boxed([-5.0, 7.0, -5.5], [10, 2, 1]),
-        a.boxed([-3.0, 5.5, -5.5], [2, 2, 1]),
-        a.boxed([0.0, 6.0, -5.5], [3, 1, 1]),
-        a.boxed([3.0, 5.5, -5.5], [2, 2, 1]),
-    ];
-    // Locks that hang and swing.
-    let locks = vec![
-        a.boxed([-4.5, -3.5, 6.0], [3, 6, 1]),
-        a.boxed([-1.5, -4.5, 6.0], [3, 7, 1]),
-        a.boxed([1.5, -3.5, 6.0], [3, 6, 1]),
-        a.boxed([-5.5, -1.0, 0.0], [1, 4, 2]),
-        a.boxed([4.5, -1.0, 0.0], [1, 4, 2]),
-        a.boxed([-5.0, 0.5, -3.5], [1, 5, 1]),
-        a.boxed([4.0, 0.5, -3.5], [1, 5, 1]),
-    ];
-    let bun = vec![a.boxed([-1.5, 10.0, 0.5], [3, 3, 3]), a.boxed([-0.5, 13.0, 1.5], [1, 2, 1]), a.boxed([-2.0, 12.5, 0.5], [1, 2, 1]), a.boxed([1.0, 12.0, 2.5], [1, 2, 1])];
-    let parts = vec![
-        part(Attach::Head, [0.0, 8.0, 4.0], 0.0, still),
-        part(Attach::Head, [0.0, 8.0, 4.5], 0.4, locks),
-        part(Attach::Head, [0.0, 10.0, 2.0], 0.12, bun),
-    ];
-    finish("messy_hair", "Messy hair with a bun", "hair", [96, 74, 66], parts, Sheet::new(64, 64, strand))
-}
-
-fn hoodie() -> Piece {
-    let mut a = Shelf::new();
-    let main = a.boxed([-5.0, -1.0, -3.0], [10, 13, 6]);
-    let bump = a.boxed([-3.0, 9.5, 2.5], [6, 3, 3]);
-    let sleeve = a.boxed([-2.5, -7.5, -2.5], [5, 9, 5]);
-    let cuff = a.boxed([-3.0, -8.5, -3.0], [6, 2, 6]);
-    let mut sheet = Sheet::new(64, 64, |x, y| cloth(x, y, 5));
-    // Front: a round neckline (a hole to the shirt), drawstrings, a pocket, a ribbed hem.
-    sheet.paint(&main, |face, x, y, w, h| {
-        let ribbed = y + 2 >= h && face < 4;
-        if face == 0 && y < 2 && (3..w - 3).contains(&x) {
-            return Some([0, 0, 0, 0]);
-        }
-        if face == 0 && (x == 3 || x == w - 4) && (2..6).contains(&y) {
-            return Some(grey(120));
-        }
-        if face == 0 && y == 8 && (2..w - 2).contains(&x) || face == 0 && y > 8 && y + 2 < h && (x == 2 || x == w - 3) {
-            return Some(grey(168));
-        }
-        ribbed.then(|| grey(if x % 2 == 0 { 170 } else { 190 }))
-    });
-    sheet.paint(&cuff, |face, x, _, _, _| (face < 4 || face == 5).then(|| grey(if x % 2 == 0 { 160 } else { 186 })));
-    let parts = vec![
-        part(Attach::Body, [0.0; 3], 0.0, vec![main]),
-        part(Attach::Body, [0.0, 12.0, 4.0], 0.15, vec![bump]),
-        part(Attach::ArmRight, [0.0; 3], 0.0, vec![sleeve.clone(), cuff.clone()]),
-        part(Attach::ArmLeft, [0.0; 3], 0.0, vec![sleeve, cuff]),
-    ];
-    finish("hoodie", "Oversized hoodie", "top", [40, 40, 46], parts, sheet)
-}
-
-fn wide_pants() -> Piece {
-    let mut a = Shelf::new();
-    let leg = a.boxed([-3.0, -9.0, -3.0], [6, 9, 6]);
-    let cuff = a.boxed([-3.5, -9.0, -3.5], [7, 2, 7]);
-    let mut sheet = Sheet::new(64, 64, |x, y| cloth(x, y, 6));
-    // A crease down the front of each leg, and a ribbed cuff.
-    sheet.paint(&leg, |face, x, _, w, _| (face == 0 && x == w / 2).then(|| grey(196)));
-    sheet.paint(&cuff, |face, x, y, _, _| (face < 4 && y == 0).then(|| grey(if x % 2 == 0 { 160 } else { 184 })));
-    let parts = vec![part(Attach::LegRight, [0.0; 3], 0.0, vec![leg.clone(), cuff.clone()]), part(Attach::LegLeft, [0.0; 3], 0.0, vec![leg, cuff])];
-    finish("wide_pants", "Wide pants", "legs", [40, 40, 46], parts, sheet)
-}
-
-fn boots() -> Piece {
-    let mut a = Shelf::new();
-    let boot = a.boxed([-2.5, -11.0, -3.5], [5, 4, 6]);
-    let mut sheet = Sheet::new(64, 64, |x, y| grey([200, 190, 210, 196][(noise(x, y, 7) % 4) as usize]));
-    sheet.paint(&boot, |face, _, y, _, h| (face < 4 && y + 1 == h).then(|| grey(90)));
-    let parts = vec![part(Attach::LegRight, [0.0; 3], 0.0, vec![boot.clone()]), part(Attach::LegLeft, [0.0; 3], 0.0, vec![boot])];
-    finish("boots", "Boots", "shoes", [36, 34, 38], parts, sheet)
-}
-
-fn hood() -> Piece {
-    let mut a = Shelf::new();
-    let shell = a.boxed([-5.5, -0.5, -5.5], [11, 10, 11]);
-    let mut sheet = Sheet::new(64, 64, |x, y| cloth(x, y, 8));
-    // The face looks out of a window in the front; the edge is a darker band.
-    sheet.paint(&shell, |face, x, y, w, _| {
-        if face != 0 {
-            return None;
-        }
-        let inside = (2..w - 2).contains(&x) && (2..9).contains(&y);
-        let edge = (1..w - 1).contains(&x) && (1..10).contains(&y);
-        if inside {
-            Some([0, 0, 0, 0])
-        } else {
-            edge.then(|| grey(170))
-        }
-    });
-    finish("hood", "Hood", "hat", [46, 110, 122], vec![part(Attach::Head, [0.0; 3], 0.0, vec![shell])], sheet)
-}
-
-fn scarf() -> Piece {
-    let mut a = Shelf::new();
-    let ring = a.boxed([-5.5, 10.0, -3.5], [11, 3, 7]);
-    let tail = a.boxed([3.5, 1.0, 3.5], [2, 10, 1]);
-    let mut sheet = Sheet::new(64, 64, |x, y| cloth(x, y, 9));
-    let stripes = |_: usize, _: usize, y: usize, _: usize, _: usize| (y % 4 == 3).then(|| grey(255));
-    sheet.paint(&ring, stripes);
-    sheet.paint(&tail, stripes);
-    let parts = vec![part(Attach::Body, [0.0; 3], 0.0, vec![ring]), part(Attach::Body, [4.5, 11.0, 4.0], 1.0, vec![tail])];
-    finish("scarf", "Scarf", "neck", [214, 150, 70], parts, sheet)
-}
-
-fn backpack() -> Piece {
-    let mut a = Shelf::new();
-    let pack = a.boxed([-4.0, 1.0, 3.5], [8, 10, 4]);
-    let strap_l = a.boxed([-3.5, 1.0, -3.5], [1, 10, 1]);
-    let strap_r = a.boxed([2.5, 1.0, -3.5], [1, 10, 1]);
-    let mut sheet = Sheet::new(64, 64, |x, y| grey([190, 176, 204, 184][(noise(x, y, 10) % 4) as usize]));
-    sheet.paint(&pack, |face, x, y, w, _| (face == 1 && (y == 3 || (y == 4 && x == w / 2))).then(|| grey(if y == 3 { 120 } else { 255 })));
-    finish("backpack", "Backpack", "back", [132, 88, 54], vec![part(Attach::Body, [0.0; 3], 0.0, vec![pack, strap_l, strap_r])], sheet)
 }
 
 fn cape() -> Piece {
@@ -474,7 +366,7 @@ fn straw_hat() -> Piece {
 }
 
 pub fn builtin() -> Vec<Piece> {
-    vec![messy_hair(), hoodie(), wide_pants(), boots(), hood(), scarf(), backpack(), cape(), straw_hat()]
+    vec![cape(), straw_hat()]
 }
 
 // ---- wearing them ----
@@ -551,9 +443,9 @@ impl Outfit {
         Ok("Eyes changed.".into())
     }
 
-    /// Reads `YW_OUTFIT=hair=messy_hair,top=hoodie`, or the default look from the reference picture.
+    /// Reads `YW_OUTFIT=back=cape,hat=straw_hat`, or nothing: the default character is the bare body.
     fn from_env() -> Outfit {
-        let text = std::env::var("YW_OUTFIT").unwrap_or_else(|_| "hair=messy_hair,top=hoodie,legs=wide_pants,shoes=boots".into());
+        let text = std::env::var("YW_OUTFIT").unwrap_or_default();
         let worn = text
             .split(',')
             .filter_map(|p| p.split_once('='))
@@ -618,10 +510,13 @@ fn apply(
         );
         image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::nearest());
         let texture = images.add(image);
+        // A little glow keeps pieces readable in dim light. Models without a texture only have
+        // vertex colours, which a glow would wash out, so they get much less.
+        let glow = if piece.texture == [1, 1] { 0.08 } else { 0.55 };
         let material = materials.add(StandardMaterial {
             base_color: tint,
             base_color_texture: Some(texture.clone()),
-            emissive: LinearRgba::from(tint) * 0.55,
+            emissive: LinearRgba::from(tint) * glow,
             emissive_texture: Some(texture),
             perceptual_roughness: 1.0,
             reflectance: 0.0,
@@ -630,12 +525,17 @@ fn apply(
         });
         for p in &piece.parts {
             let hinge = Vec3::from(p.hinge);
-            let mut buf = MeshBuf::default();
-            for b in &p.boxes {
-                let center = Vec3::from(b.corner) + Vec3::new(b.size[0] as f32, b.size[1] as f32, b.size[2] as f32) * 0.5 - hinge;
-                buf.add_box(b.size, b.uv, piece.texture, center);
-            }
-            let mesh = meshes.add(buf.build());
+            let mesh = match &p.model {
+                Some(model) => meshes.add(model.mesh()),
+                None => {
+                    let mut buf = MeshBuf::default();
+                    for b in &p.boxes {
+                        let center = Vec3::from(b.corner) + Vec3::new(b.size[0] as f32, b.size[1] as f32, b.size[2] as f32) * 0.5 - hinge;
+                        buf.add_box(b.size, b.uv, piece.texture, center);
+                    }
+                    meshes.add(buf.build())
+                }
+            };
             let mut put = |parent: Entity, offset: Vec3| {
                 let shape = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Transform::default(), Visibility::Inherited)).id();
                 let pivot = commands.spawn((Worn, Swing(p.swing), Transform::from_translation((hinge + offset) * PX), Visibility::Inherited)).id();
@@ -777,10 +677,10 @@ mod tests {
         assert!(o.wear("hat", "straw_hat", None).is_ok());
         assert!(o.wear("hair", "straw_hat", None).is_err());
         assert!(o.wear("feet", "none", None).is_err());
-        assert!(o.wear("top", "hoodie", Some("plaid")).is_err());
-        assert!(o.wear("top", "hoodie", Some("red")).is_ok());
-        assert_eq!(o.worn["top"].color, Some([190, 48, 52]));
-        assert!(o.paint("top", "#102030").is_ok() && o.worn["top"].color == Some([16, 32, 48]));
+        assert!(o.wear("back", "cape", Some("plaid")).is_err());
+        assert!(o.wear("back", "cape", Some("red")).is_ok());
+        assert_eq!(o.worn["back"].color, Some([190, 48, 52]));
+        assert!(o.paint("back", "#102030").is_ok() && o.worn["back"].color == Some([16, 32, 48]));
         assert!(o.paint("legs", "red").is_err());
         assert!(o.set_skin("deep").is_ok() && o.looks.skin == [76, 48, 36]);
         assert!(o.set_eyes("nope").is_err());
@@ -802,6 +702,26 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].id, "scarf");
         assert_eq!(notes.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_mod_folder_can_ship_a_glb_piece() {
+        let dir = std::env::temp_dir().join(format!("yw-outfit-glb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("outfits")).unwrap();
+        let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/mods/examples/sample-avatar/outfits/");
+        std::fs::copy(format!("{sample}voxel_hair.glb"), dir.join("outfits/voxel_hair.glb")).unwrap();
+        std::fs::write(dir.join("outfits/voxel_hair.toml"), "name = \"Voxel hair\"\nslot = \"hair\"\ncolor = \"200 180 160\"\n").unwrap();
+        std::fs::write(dir.join("outfits/nope.toml"), "slot = \"hair\"\n").unwrap();
+        std::fs::write(dir.join("outfits/nope.glb"), b"junk").unwrap();
+        std::fs::write(dir.join("outfits/noslot.toml"), "name = \"x\"\n").unwrap();
+        std::fs::write(dir.join("outfits/noslot.glb"), b"junk").unwrap();
+        let (mut out, mut notes) = (Vec::new(), Vec::new());
+        read_folder(&dir, &mut out, &mut notes);
+        assert_eq!(out.len(), 1, "{notes:?}");
+        assert_eq!((out[0].name.as_str(), out[0].color), ("Voxel hair", [200, 180, 160]));
+        assert_eq!(notes.len(), 2, "{notes:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

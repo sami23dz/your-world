@@ -1,4 +1,5 @@
 pub mod breaking;
+pub mod avatar;
 pub mod character;
 pub mod outfit;
 pub mod cave_light;

@@ -11,6 +11,7 @@ crate-type = ["lib", "cdylib"]
 bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui", "android-game-activity"] }
 wasmtime = { version = "=51.0.1", default-features = false, features = ["runtime", "cranelift", "std", "wat"] }
 png = "0.18.1"
+gltf = { version = "=1.4.1", default-features = false, features = ["names", "utils"] }
 
 [profile.dev.package."*"]
 opt-level = 2

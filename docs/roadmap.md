@@ -7,7 +7,7 @@ The only roadmap. Sami assigns tasks; do not skip ahead. Multiple Claude workers
 0. Verify the docs against the code. **Done.**
 1. Docs fix (mod-first README, design doc). **Done.**
 2. Mod packages: folder format with logic, models, textures, sounds, manifest, load order, conflicts. **Done** (v0.13.0). Textures are used; models and sounds are stored and listed but unused until steps 3 and 6. Mods can be switched off per world on the Worlds screens.
-3. Entities and characters: one animated 3D character standing in the world. Then a checkpoint on phone performance and animation/UI effort in Bevy.
+3. Entities and characters: one animated 3D character standing in the world (done: bare body, walk/jump/crouch animation, first and third person, avatar pieces from `.glb` files; see `docs/systems/character.md`). Then a checkpoint on phone performance and animation/UI effort in Bevy.
 4. Rules and events (death, respawn, damage).
 5. Items and inventory.
 6. Effects and sound.
