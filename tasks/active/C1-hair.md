@@ -21,10 +21,11 @@
 
 ## Status
 
-- Done: Sami's decisions (exact Minecraft proportions; hair first).
-- In progress: step 1.
-- Not tested: phone, real Blockbench.
+- PAUSED by Sami (avatars wait until he has a PC and modeling tools). Work is saved on branch `claude/hair`, not merged.
+- Done on the branch: Minecraft-proportion body, `scale`/`front` toml keys, `make_messy_bun_hair.py` (writes `.bbmodel` + `.glb`), hair seen in game and in an 8-angle browser preview.
+- Not done: docs, CHANGELOG line, PR. One test (`the_example_package_loads`) failed once mid-edit and passed on rerun; the full suite was not rerun after the last edits.
+- Not tested: phone, real Blockbench, match against Sami's sheet (image not on disk).
 
 ## Next steps (so anyone can continue)
 
-- Build step 1 on branch `claude/hair`. Later: hoodie and pants pieces the same way.
+- Rerun `cargo test`, write docs and CHANGELOG, open a PR from `claude/hair`. Later: hoodie and pants pieces the same way.
