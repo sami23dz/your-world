@@ -27,6 +27,8 @@ pub enum Biome {
     Desert,
     Savanna,
     Jungle,
+    /// A pond in the desert with grass and palms around it.
+    Oasis,
 }
 
 #[derive(Clone, Copy)]
@@ -465,8 +467,8 @@ impl Generator {
             (Biome::Plains, Size::Tower) => 0.03,
             (Biome::Mountains, Size::Small) => 0.04,
             // Palms grow only beside water (see `near_water`).
-            (Biome::Desert, Size::Small) if !classic => 0.5,
-            (Biome::Desert, Size::House) if !classic => 0.35,
+            (Biome::Desert | Biome::Oasis, Size::Small) if !classic => 0.6,
+            (Biome::Desert | Biome::Oasis, Size::House) if !classic => 0.45,
             _ => 0.0,
         };
         let treeline = if classic { 60 } else { 105 };
@@ -475,7 +477,7 @@ impl Generator {
         // No trees hovering over a cave mouth.
         let dry = dry && column.water <= column.height;
         let roll = unit(salt, gx, 0, gz);
-        let oasis = column.biome == Biome::Desert;
+        let oasis = matches!(column.biome, Biome::Desert | Biome::Oasis);
         let willow_land = !classic && size == Size::House && matches!(column.biome, Biome::Plains | Biome::Forest);
         // Water is only looked for when the roll could use it: palms and willows hug the banks.
         let wet = (oasis && roll < chance * self.trees || willow_land && roll < 0.45 * self.trees) && self.near_water(x, z);
@@ -1042,6 +1044,30 @@ mod tests {
     }
 
     #[test]
+    fn a_desert_oasis_has_a_pond_a_grass_ring_and_palms() {
+        let g = generator(7).with_recipe(LATEST);
+        let (mut ponds, mut ring) = (0, 0);
+        for x in -4020..-3900 {
+            for z in 8540..8660 {
+                let c = g.column(x, z);
+                ponds += (c.biome == Biome::Oasis && c.water > c.height) as i32;
+                ring += (c.biome == Biome::Oasis) as i32;
+            }
+        }
+        assert!(ponds > 20 && ring > ponds * 2, "{ponds} {ring}");
+        let mut palms = 0;
+        for class in [SMALL, HOUSE] {
+            let spacing = SIZES[class].1;
+            for gz in (8560 / spacing)..(8640 / spacing) {
+                for gx in (-4000 / spacing)..(-3920 / spacing) {
+                    palms += matches!(g.tree_in(class, gx, gz), Some((_, Species::Palm))) as i32;
+                }
+            }
+        }
+        assert!(palms >= 2, "{palms}");
+    }
+
+    #[test]
     fn latest_land_has_every_biome_tall_peaks_and_rivers() {
         let g = generator(7).with_recipe(LATEST);
         let mut count = std::collections::HashMap::new();
@@ -1054,6 +1080,8 @@ mod tests {
             }
         }
         eprintln!("{count:?} highest {highest}");
+        // Oases are rare and only in deep desert; they have their own test.
+        count.remove("Oasis");
         assert_eq!(count.len(), 9, "{count:?}");
         assert!(highest > 230 && highest < HEIGHT - 20, "{highest}");
         for seed in [1, 2, 3, 99] {
@@ -1263,6 +1291,7 @@ mod tests {
                     Biome::Pines => [30.0, 85.0, 65.0],
                     Biome::Desert => [230.0, 205.0, 130.0],
                     Biome::Savanna => [190.0, 180.0, 90.0],
+                    Biome::Oasis => [60.0, 150.0, 70.0],
                     Biome::Jungle => [20.0, 100.0, 40.0],
                 };
                 let light = 1.0 + ((c.height - west.height) as f32 * 0.06).clamp(-0.35, 0.35)
