@@ -22,7 +22,7 @@ Nothing here touches the chunk meshes or the block shader (`render.rs`, `materia
 
 ## The thin tree
 
-`objects::tree(seed)`: 11 to 16 blocks tall, a trunk that flares at the root, bends and thins (radius 0.24 at the base to about 0.1), 5 to 7 branches that rise and curl outwards (lower ones longer), a clump of uneven low-poly leaves at each branch tip, a crown on top. About 3,000 to 4,500 triangles per tree; the test allows at most 6,000. That is heavy for a forest on a phone: the next steps (draw by chunk, simpler far versions) must come before trees from world generation.
+`objects::tree(seed)`: 11 to 16 blocks tall, a trunk that flares at the root, bends and thins (radius 0.24 at the base to about 0.1), 5 to 7 branches that rise and curl outwards (lower ones longer), a clump of uneven low-poly leaves at each branch tip, a crown on top. About 1,100 to 1,700 triangles per tree (measured over 20 seeds); the test allows at most 6,000. A forest of hundreds would still be heavy on a phone: draw by chunk and simpler far versions must come before trees from world generation.
 
 ## Try it
 
