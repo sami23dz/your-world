@@ -36,4 +36,4 @@ Each `Species` (Oak, Pine = spruce and pine, Acacia, Birch, Jungle) has its own 
 
 **Texture layers.** Tree blocks cost 3 layers each (leaves 6), because every block face has one painting that the shader turns and flips (see `docs/systems/block-textures.md`). A 256-layer card has room for about 60 more blocks, so new species need no shared-painting trick.
 
-**Shapes are still the old ones.** Only colours and blocks changed; birch, palm, baobab, kapok and willow shapes are the next step.
+**Shapes.** Birch (`Brush::birch`, small and house sizes only): a slim, straight, slightly leaning trunk under a light narrow oval crown, with 2 to 3 tufts on thin side branches. Spruce and pine (`Brush::pine`): tiers of three layers, wide at the bottom where the branches droop and narrowing upward, with gaps of trunk between tiers. Far birches are a thin trunk box under a crown box. Still the old shapes: oak, jungle (tower oak) and palm, baobab, kapok and willow are not built yet.

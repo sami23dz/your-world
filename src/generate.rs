@@ -474,7 +474,7 @@ impl Generator {
                     Species::Acacia
                 } else if size != Size::Tower && self.is_pine(column.biome, x, z) {
                     Species::Pine
-                } else if self.is_birch(column.biome, x, z) {
+                } else if size != Size::Tower && self.is_birch(column.biome, x, z) {
                     Species::Birch
                 } else {
                     Species::Oak
@@ -534,6 +534,12 @@ impl Generator {
                     put(foot + Vec3::Y * 0.0, wide, height - 0.5, height + 1.5, true);
                     continue;
                 }
+                if species == Species::Birch {
+                    let (height, wide) = birch_size(class, random);
+                    put(foot, 0.5, 0.0, height * 0.8, false);
+                    put(foot, wide * 0.85, height * 0.5, height + 1.5, true);
+                    continue;
+                }
                 if pine {
                     let (height, wide) = pine_size(class, random);
                     put(foot, if class == SMALL { 0.5 } else { 1.0 }, 0.0, height * 0.3, false);
@@ -591,6 +597,7 @@ impl Generator {
                     match size {
                         _ if pine => brush.pine(base, class, random),
                         _ if species == Species::Acacia => brush.acacia(base, class, random),
+                        _ if species == Species::Birch => brush.birch(base, class, random),
                         Size::Small if self.recipe != CLASSIC => brush.oak(base, random),
                         Size::Small => brush.small(base, random),
                         Size::House => brush.spreading(base, random),
@@ -635,6 +642,12 @@ impl Generator {
 fn acacia_size(class: usize, random: u64) -> (f32, f32) {
     let (a, b) = (unit(random, 91, 0, 0), unit(random, 92, 0, 0));
     if class == SMALL { (5.0 + a * 2.5, 3.4 + b) } else { (9.0 + a * 4.0, 5.5 + b * 1.5) }
+}
+
+/// Height and crown radius of a birch.
+fn birch_size(class: usize, random: u64) -> (f32, f32) {
+    let (a, b) = (unit(random, 93, 0, 0), unit(random, 94, 0, 0));
+    if class == SMALL { (7.0 + a * 3.0, 1.9 + b * 0.5) } else { (11.0 + a * 5.0, 2.6 + b * 0.8) }
 }
 
 /// Height and widest radius of a conifer.
@@ -702,13 +715,39 @@ impl Brush<'_> {
         let thick = if class == SMALL { 0.6 } else { 1.1 };
         self.limb(foot - Vec3::Y, foot + Vec3::Y * height * 0.4, foot + Vec3::Y * height * 0.8, thick, 0.6);
         let (low, high) = ((height * 0.2) as i32, height as i32);
+        // Tiers of three layers: wide at the bottom where the branches droop, narrowing up.
         for y in low..=high {
-            let t = (y - low) as f32 / (high - low).max(1) as f32;
-            let ring = if (high - y) % 2 == 0 { 0.7 } else { 1.0 };
-            let radius = (wide * (1.0 - t) * ring).max(1.1);
-            self.blob(foot + Vec3::Y * (y as f32 + 0.5), Vec3::new(radius, 0.5, radius), self.leaves, 0);
+            let step = (y - low) % 3;
+            let t = (y - low - step) as f32 / (high - low).max(1) as f32;
+            let radius = (wide * (1.0 - t)).max(1.3) * [1.0, 0.66, 0.34][step as usize];
+            let ragged = if step == 0 { random | 1 } else { 0 };
+            self.blob(foot + Vec3::Y * (y as f32 + 0.5), Vec3::new(radius.max(0.6), 0.5, radius.max(0.6)), self.leaves, ragged);
         }
         self.blob(foot + Vec3::Y * (high as f32 + 1.5), Vec3::new(0.5, 1.0, 0.5), self.leaves, 0);
+    }
+
+    /// A birch: a slim, straight, slightly leaning trunk under a light, narrow oval crown with a
+    /// few tufts on thin side branches.
+    fn birch(&mut self, base: IVec3, class: usize, random: u64) {
+        let r = |n| unit(random, n, 0, 0);
+        let foot = base.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        let (height, wide) = birch_size(class, random);
+        let angle = r(1) * std::f32::consts::TAU;
+        let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let top = foot + dir * (0.6 + r(3) * 1.2) + Vec3::Y * height;
+        self.limb(foot - Vec3::Y, foot + dir * 0.2 + Vec3::Y * height * 0.55, top, 0.6, 0.6);
+        let centre = foot.lerp(top, 0.8);
+        self.blob(centre, Vec3::new(wide, height * 0.26, wide), self.leaves, random | 1);
+        self.blob(top + Vec3::Y * 0.9, Vec3::new(wide * 0.55, 1.5, wide * 0.55), self.leaves, random | 1);
+        let tufts = if class == SMALL { 2 } else { 3 };
+        for i in 0..tufts {
+            let a = angle + 1.2 + i as f32 * 2.2 + r(10 + i) * 0.6;
+            let out = Vec3::new(a.cos(), 0.0, a.sin()) * (1.5 + wide * 0.5);
+            let from = foot.lerp(top, 0.5 + r(20 + i) * 0.2);
+            let tip = from + out + Vec3::Y * 1.2;
+            self.limb(from, from + out * 0.5, tip, 0.6, 0.6);
+            self.blob(tip + Vec3::Y * 0.3, Vec3::new(1.7, 1.3, 1.7), self.leaves, random.wrapping_add(i as u64) | 1);
+        }
     }
 
     /// A savanna tree: a slim leaning trunk under a wide, thin, flat umbrella of leaves.
