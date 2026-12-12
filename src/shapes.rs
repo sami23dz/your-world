@@ -17,12 +17,23 @@ pub struct Geo {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub colors: Vec<[f32; 4]>,
+    /// Texture coordinates (zero for shapes without a texture).
+    pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
 
 fn linear(c: Rgb) -> [f32; 4] {
     let l = Color::srgb(c[0], c[1], c[2]).to_linear();
     [l.red, l.green, l.blue, 1.0]
+}
+
+/// A small cube for `Geo::add_voxels`: its colour tint and which tile of the texture strip it shows on
+/// its sides and on its top and bottom.
+#[derive(Clone, Copy, Debug)]
+pub struct Cube {
+    pub colour: Rgb,
+    pub side: u8,
+    pub end: u8,
 }
 
 /// Mixes two colours, `t` 0 gives `a`.
@@ -44,6 +55,7 @@ impl Geo {
         self.positions.push(p.to_array());
         self.normals.push(n.to_array());
         self.colors.push(linear(c));
+        self.uvs.push([0.0, 0.0]);
         (self.positions.len() - 1) as u32
     }
 
@@ -90,6 +102,7 @@ impl Geo {
         self.positions.extend(&other.positions);
         self.normals.extend(&other.normals);
         self.colors.extend(&other.colors);
+        self.uvs.extend(&other.uvs);
         self.indices.extend(other.indices.iter().map(|i| i + base));
     }
 
@@ -109,6 +122,7 @@ impl Geo {
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions.clone())
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals.clone())
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs.clone())
             .with_inserted_indices(Indices::U32(self.indices.clone()))
     }
 
@@ -126,12 +140,15 @@ impl Geo {
         self.quad(c(1.0, -1.0, -1.0), c(-1.0, -1.0, -1.0), c(-1.0, 1.0, -1.0), c(1.0, 1.0, -1.0), colour);
     }
 
-    /// Small cubes on a fine grid: `voxels` maps a cell of the fine grid to its colour; each cube is
-    /// `size` blocks wide and the cell (0,0,0) starts at `origin`. Faces hidden by a neighbour are left out.
-    pub fn add_voxels(&mut self, origin: Vec3, size: f32, voxels: &HashMap<IVec3, Rgb>) {
+    /// Small cubes on a fine grid: `voxels` maps a cell of the fine grid to its cube; each cube is
+    /// `size` blocks wide and the cell (0,0,0) starts at `origin`. Faces hidden by a neighbour are left
+    /// out. The texture is a strip of `tiles` square tiles side by side; a tile is 16 pixels per block,
+    /// so a cube shows the patch of the tile that belongs to where it stands (cubes line up with the
+    /// grid, so a patch never crosses the tile edge).
+    pub fn add_voxels(&mut self, origin: Vec3, size: f32, voxels: &HashMap<IVec3, Cube>, tiles: u32) {
         let mut cells: Vec<_> = voxels.iter().collect();
         cells.sort_by_key(|(p, _)| (p.y, p.x, p.z));
-        for (&p, &colour) in cells {
+        for (&p, cube) in cells {
             let lo = origin + p.as_vec3() * size;
             let hi = lo + Vec3::splat(size);
             let c = |x: f32, y: f32, z: f32| Vec3::new(if x > 0.0 { hi.x } else { lo.x }, if y > 0.0 { hi.y } else { lo.y }, if z > 0.0 { hi.z } else { lo.z });
@@ -144,8 +161,32 @@ impl Geo {
                 (IVec3::NEG_Z, [c(1.0, -1.0, -1.0), c(-1.0, -1.0, -1.0), c(-1.0, 1.0, -1.0), c(1.0, 1.0, -1.0)]),
             ];
             for (n, q) in faces {
-                if !voxels.contains_key(&(p + n)) {
-                    self.quad(q[0], q[1], q[2], q[3], colour);
+                if voxels.contains_key(&(p + n)) {
+                    continue;
+                }
+                let tile = if n.y != 0 { cube.end } else { cube.side } as f32;
+                // Pixels (16 to a block) of each corner, along the face's two directions.
+                let px = |w: f32, lo_w: f32, hi_w: f32| -> f32 {
+                    let base = lo_w.rem_euclid(1.0) * 16.0;
+                    if (w - hi_w).abs() < 1e-6 { base + size * 16.0 } else { base }
+                };
+                let uv = |v: Vec3| -> [f32; 2] {
+                    let (u, w) = if n.x != 0 {
+                        (px(v.z, lo.z, hi.z), 16.0 - px(v.y, lo.y, hi.y))
+                    } else if n.z != 0 {
+                        (px(v.x, lo.x, hi.x), 16.0 - px(v.y, lo.y, hi.y))
+                    } else {
+                        (px(v.x, lo.x, hi.x), px(v.z, lo.z, hi.z))
+                    };
+                    [(tile * 16.0 + u) / (tiles as f32 * 16.0), w / 16.0]
+                };
+                let first = self.positions.len();
+                self.quad(q[0], q[1], q[2], q[3], cube.colour);
+                // `quad` wrote two triangles of three vertices each: a b c, then a c d.
+                let corner = [0usize, 1, 2, 3, 4, 5];
+                let of = [q[0], q[1], q[2], q[0], q[2], q[3]];
+                for (i, k) in corner.iter().enumerate() {
+                    self.uvs[first + k] = uv(of[i]);
                 }
             }
         }
@@ -295,10 +336,17 @@ mod tests {
     #[test]
     fn voxels_hide_shared_faces_and_face_outward() {
         let mut v = HashMap::new();
-        v.insert(IVec3::new(0, 0, 0), [0.5; 3]);
-        v.insert(IVec3::new(1, 0, 0), [0.5; 3]);
+        let cube = Cube { colour: [0.5; 3], side: 0, end: 1 };
+        v.insert(IVec3::new(0, 0, 0), cube);
+        v.insert(IVec3::new(1, 0, 0), cube);
         let mut g = Geo::default();
-        g.add_voxels(Vec3::ZERO, 0.25, &v);
+        g.add_voxels(Vec3::ZERO, 0.25, &v, 3);
+        assert_eq!(g.uvs.len(), g.positions.len());
+        assert!(g.uvs.iter().all(|t| (0.0..=1.0).contains(&t[0]) && (0.0..=1.0).contains(&t[1])));
+        // A 0.25 cube shows a 4 pixel patch of a 16 pixel tile (one third of the strip is one tile).
+        let tile_w = 1.0 / 3.0;
+        let (lo_u, hi_u) = g.uvs.iter().fold((9.0f32, -9.0f32), |a, t| (a.0.min(t[0]), a.1.max(t[0])));
+        assert!(hi_u - lo_u <= tile_w * 2.0 && lo_u >= 0.0);
         assert_eq!(g.triangles(), 10 * 2, "two cubes side by side show 10 faces");
         assert!(faces_outward(&g, Vec3::new(0.25, 0.125, 0.125)));
         let (lo, hi) = g.bounds();

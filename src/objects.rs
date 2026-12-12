@@ -12,7 +12,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
-use crate::shapes::{Geo, Rgb, hash, mix};
+use crate::shapes::{Cube, Geo, Rgb, hash, mix};
 
 /// What an object is: its name, how many cells it covers, and how its shape is built.
 #[derive(Clone)]
@@ -140,51 +140,45 @@ pub const SMALL: f32 = 0.25;
 /// Leaf cubes are this many log cubes wide (2 = half a block). Quarter-block leaves look finer but
 /// cost four times the triangles, too many for a phone with many trees.
 pub const LEAF: i32 = 2;
+/// The texture strip of objects: tile 0 bark, tile 1 the cut end of a log, tile 2 leaves
+/// (painted in `object_render.rs`).
+pub const TILES: u32 = 3;
+const BARK: u8 = 0;
+const END: u8 = 1;
+const LEAVES: u8 = 2;
 
-const BARK_DARK: Rgb = [0.25, 0.17, 0.10];
-const BARK_LIGHT: Rgb = [0.40, 0.29, 0.18];
-const LEAF_LIGHT: Rgb = [0.42, 0.68, 0.24];
-const LEAF_DARK: Rgb = [0.15, 0.36, 0.15];
-const LEAF_WARM: Rgb = [0.58, 0.72, 0.22];
+/// Leaf tints, multiplied with the leaf texture.
+const LEAF_LIGHT: Rgb = [1.0, 1.0, 0.92];
+const LEAF_DARK: Rgb = [0.62, 0.78, 0.6];
+const LEAF_WARM: Rgb = [1.0, 0.94, 0.62];
 
-/// A slim tree made of small cubes (a quarter block): square logs that flare at the root, lean and
-/// thin as they climb (4 cubes wide at the foot, then 2, then 1), stepped branches that rise and
-/// curl outwards, and loose clumps of half-block leaf cubes with gaps. 11 to 16 blocks tall.
+/// A slim tree made of small cubes (a quarter block) with a texture: a straight square trunk (4 cubes
+/// wide at the root foot, then 2, 1 at the very top), straight square branches that run out along one
+/// side and turn straight up, and loose clumps of half-block leaf cubes with gaps. 11 to 16 blocks tall.
 pub fn tree(seed: u32) -> Geo {
     let r = |i: u32| hash(seed, i);
     let rv = |p: IVec3, salt: u32| hash(seed.wrapping_add(salt), (p.x.wrapping_mul(73856093) ^ p.y.wrapping_mul(19349663) ^ p.z.wrapping_mul(83492791)) as u32);
     let rows = (44.0 + r(1) * 20.0) as i32; // trunk height in small cubes
-    let heading = r(2) * TAU;
-    let bend = (0.5 + r(3) * 1.1) / SMALL;
-    let phase = r(4) * 3.0;
-    let centre = |y: i32| -> Vec2 {
-        let t = y as f32 / rows as f32;
-        let off = (t * 2.6 + phase).sin() * bend * t;
-        Vec2::new(heading.cos() * off, heading.sin() * off)
+
+    let mut leaves: HashMap<IVec3, Cube> = HashMap::new();
+    let mut logs: HashMap<IVec3, Cube> = HashMap::new();
+    let log = |logs: &mut HashMap<IVec3, Cube>, p: IVec3| {
+        let shade = 0.84 + 0.16 * rv(p, 7);
+        logs.insert(p, Cube { colour: [shade; 3], side: BARK, end: END });
     };
 
-    let mut leaves: HashMap<IVec3, Rgb> = HashMap::new();
-    let mut logs: HashMap<IVec3, Rgb> = HashMap::new();
-    let bark = |logs: &mut HashMap<IVec3, Rgb>, p: IVec3, t: f32| {
-        let tone = mix(BARK_DARK, BARK_LIGHT, (t * 0.7 + rv(p, 7) * 0.5).clamp(0.0, 1.0));
-        logs.insert(p, tone);
-    };
-
-    // The trunk: wide at the root, 2 cubes through most of it, 1 near the top.
+    // The trunk: perfectly straight. Wide at the foot (a root flare), 2 cubes through most of it, 1 at the top.
     for y in -1..rows {
-        let t = y.max(0) as f32 / rows as f32;
-        let width = if y < 3 { 4 } else if y < 8 { 3 } else if t < 0.72 { 2 } else { 1 };
-        let c = centre(y.max(0));
-        let (x0, z0) = ((c.x - width as f32 / 2.0).round() as i32, (c.y - width as f32 / 2.0).round() as i32);
-        for x in x0..x0 + width {
-            for z in z0..z0 + width {
-                bark(&mut logs, IVec3::new(x, y, z), t);
+        let (lo, hi) = if y < 2 { (-2, 2) } else if y < rows - 3 { (-1, 1) } else { (-1, 0) };
+        for x in lo..hi {
+            for z in lo..hi {
+                log(&mut logs, IVec3::new(x, y, z));
             }
         }
     }
 
     // A clump of leaf cubes with gaps, around `at` (in small cubes).
-    let clump = |leaves: &mut HashMap<IVec3, Rgb>, at: IVec3, radius: Vec3, salt: u32| {
+    let clump = |leaves: &mut HashMap<IVec3, Cube>, at: IVec3, radius: Vec3, salt: u32| {
         let at = IVec3::new(at.x.div_euclid(LEAF), at.y.div_euclid(LEAF), at.z.div_euclid(LEAF));
         let radius = (radius / LEAF as f32).max(Vec3::splat(1.2));
         let reach = radius.ceil().as_ivec3() + IVec3::ONE;
@@ -201,54 +195,64 @@ pub fn tree(seed: u32) -> Geo {
                     let height = (q.y * 0.5 + 0.5).clamp(0.0, 1.0);
                     let tone = mix(LEAF_DARK, LEAF_LIGHT, height * 0.7 + rv(p, salt + 2) * 0.45);
                     let tone = mix(tone, LEAF_WARM, rv(p, salt + 3) * 0.35);
-                    leaves.insert(p, tone);
+                    leaves.insert(p, Cube { colour: tone, side: LEAVES, end: LEAVES });
                 }
             }
         }
     };
 
-    // Branches: stepped lines of cubes, lower ones longer, each rising and curling outwards.
+    // Branches: each runs straight out of the trunk along one side (a different side each time), then
+    // turns straight up. Lower ones are longer. Cross-section 2x2 cubes near the trunk, then 1x1.
     let count = 5 + (r(5) * 3.0) as u32;
+    let first = (r(6) * 4.0) as u32;
     for k in 0..count {
         let t = (0.42 + 0.5 * (k as f32 + r(10 + k) * 0.6) / count as f32).min(0.92);
         let y0 = (t * rows as f32) as i32;
-        let c = centre(y0);
-        let start = Vec3::new(c.x, y0 as f32, c.y);
-        let angle = heading + k as f32 * 2.4 + r(20 + k) * 0.8;
-        let along = Vec3::new(angle.cos(), 0.0, angle.sin());
-        let length = rows as f32 * 0.24 * (1.15 - t * 0.7) * (0.8 + r(30 + k) * 0.4);
-        let mut tip = start.as_ivec3();
-        let steps = (length * 2.0) as i32;
-        for s in 0..=steps {
-            let u = s as f32 / (steps.max(1)) as f32;
-            let p = start + along * length * u + Vec3::Y * length * (0.62 * u - 0.18 * u * u);
-            let cell = IVec3::new(p.x.round() as i32, p.y.round() as i32, p.z.round() as i32);
-            bark(&mut logs, cell, t);
-            if u < 0.3 {
-                bark(&mut logs, cell + IVec3::X, t);
-                bark(&mut logs, cell + IVec3::Z, t);
-                bark(&mut logs, cell + IVec3::new(1, 0, 1), t);
+        let side = (first + k) % 4;
+        let (along, across) = match side {
+            0 => (IVec3::X, IVec3::Z),
+            1 => (IVec3::Z, IVec3::X),
+            2 => (IVec3::NEG_X, IVec3::NEG_Z),
+            _ => (IVec3::NEG_Z, IVec3::X),
+        };
+        // The first cube outside the trunk on that side, on the trunk's middle line.
+        let edge = match side {
+            0 => IVec3::new(1, y0, -1),
+            1 => IVec3::new(-1, y0, 1),
+            2 => IVec3::new(-2, y0, 0),
+            _ => IVec3::new(0, y0, -2),
+        };
+        let length = (rows as f32 * 0.2 * (1.15 - t * 0.7) * (0.8 + r(30 + k) * 0.4)).round() as i32;
+        let length = length.max(4);
+        let mut tip = edge;
+        for s in 0..length {
+            let p = edge + along * s;
+            log(&mut logs, p);
+            if s < 3 {
+                log(&mut logs, p + across);
+                log(&mut logs, p + IVec3::Y);
+                log(&mut logs, p + across + IVec3::Y);
             }
-            tip = cell;
+            tip = p;
         }
+        let rise = 2 + (r(50 + k) * 3.0) as i32;
+        for h in 1..=rise {
+            log(&mut logs, tip + IVec3::Y * h);
+        }
+        tip += IVec3::Y * rise;
         let size = 4.0 + r(40 + k) * 2.0;
         clump(&mut leaves, tip + IVec3::Y * 2, Vec3::new(size, size * 0.62, size), 100 + k * 13);
-        if length > 9.0 {
-            let mid = start + along * length * 0.6 + Vec3::Y * length * 0.3;
-            clump(&mut leaves, mid.round().as_ivec3() + IVec3::Y * 2, Vec3::new(3.0, 2.0, 3.0), 300 + k * 13);
-        }
     }
 
     // The crown on top of the trunk.
-    let top = centre(rows - 1);
-    let top = IVec3::new(top.x.round() as i32, rows, top.y.round() as i32);
+    let top = IVec3::new(0, rows, 0);
     clump(&mut leaves, top + IVec3::Y * 2, Vec3::new(6.0, 3.8, 6.0), 500);
     clump(&mut leaves, top + IVec3::new(4, 0, 2), Vec3::new(4.0, 2.6, 4.0), 520);
     clump(&mut leaves, top + IVec3::new(-3, -1, -3), Vec3::new(4.0, 2.6, 4.0), 540);
 
     let mut g = Geo::default();
-    g.add_voxels(Vec3::ZERO, SMALL * LEAF as f32, &leaves);
-    g.add_voxels(Vec3::ZERO, SMALL, &logs);
+    g.add_voxels(Vec3::ZERO, SMALL * LEAF as f32, &leaves, TILES);
+    g.add_voxels(Vec3::ZERO, SMALL, &logs, TILES);
     g
 }
 
@@ -304,6 +308,18 @@ mod tests {
     }
 
     #[test]
+    fn the_trunk_is_straight() {
+        for seed in 0..10 {
+            let g = tree(seed);
+            // Low on the tree, only the trunk exists: its sides must be the same at every height.
+            let reach = |lo: f32, hi: f32| {
+                g.positions.iter().filter(|p| p[1] > lo && p[1] < hi).map(|p| (p[0].abs().max(p[2].abs()) * 8.0).round() as i32).max().unwrap()
+            };
+            assert_eq!(reach(0.6, 1.0), reach(1.0, 1.6), "seed {seed}");
+        }
+    }
+
+    #[test]
     fn a_tree_is_thin_tall_blocky_and_repeatable() {
         let (a, b) = (tree(7), tree(7));
         assert_eq!(a.positions, b.positions);
@@ -318,7 +334,7 @@ mod tests {
             assert!(g.positions.iter().all(|p| p.iter().all(|v| ((v / SMALL) - (v / SMALL).round()).abs() < 1e-3)), "seed {seed} is off the grid");
             // The trunk stays inside the cell it grows from at the base; only branches and leaves reach out.
             let base_reach = g.positions.iter().filter(|p| p[1] < 0.5).map(|p| p[0].abs().max(p[2].abs())).fold(0.0, f32::max);
-            assert!(base_reach <= 0.76, "seed {seed} base reaches {base_reach}");
+            assert!(base_reach <= 0.51, "seed {seed} base reaches {base_reach}");
             assert!(lo.x > -9.0 && hi.x < 9.0 && lo.z > -9.0 && hi.z < 9.0);
         }
     }
