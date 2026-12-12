@@ -629,8 +629,9 @@ pub fn stream_horizon(
     }
     let levels = levels_for(HORIZON_REACH[settings.horizon.min(HORIZON_REACH.len() - 1)]);
     let eye = player.feet().xz();
-    // Tiles lying well inside the real chunks are never seen.
-    let hidden = (terrain.view * CHUNK) as f32 * 0.6;
+    // Tiles lying well inside the real chunks are never seen (only chunks that are drawn count).
+    let drawn = terrain.drawn_radius(chunk_of(player.feet().floor().as_ivec3()));
+    let hidden = (drawn.max(0) * CHUNK) as f32 * 0.6;
 
     // A little slack, so walking back and forth over a border does not rebuild tiles.
     horizon.tiles.retain(|&(level, tile), slot| {

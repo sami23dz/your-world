@@ -25,7 +25,7 @@ Worlds screen: a list of worlds, New world and Edit forms with tabs (name, seed,
 
 ## Known bugs
 
-- **See-through mountain before a cave (reported by Sami).** Near a hill or mountain you can see past it, and the inside of a cave only loads when you are very close. Suspected cause (not reproduced): the far terrain (`horizon.rs`) is a surface heightmap with no cave interiors and starts only beyond the loaded chunks, so a cave mouth in a not-yet-loaded chunk shows the horizon shell or what is behind it. Needs its own task.
+- **See-through mountain before a cave (reported by Sami).** Likely cause fixed on 2026-12-12 (the horizon was hidden over chunks not drawn yet, see `systems/horizon.md`), but it was never seen in a screenshot, so it is unconfirmed. If it still happens, ask Sami for the place and what he sees; a cave mouth just past the loaded chunks still looks solid (the far land has no caves).
 
 ## Ideas nobody is assigned to
 

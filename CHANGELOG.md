@@ -4,6 +4,9 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Rain shadow: wind from the west, so land east of a mountain range is drier and the west side wetter; deserts and plains follow the ranges (C3, asked by Sami).
+- The far land is only hidden over chunks that are really drawn, so a chunk still loading no longer leaves a see-through hole in a mountain (C3, Sami's cave bug; likely cause, not confirmed in a screenshot).
+- Rivers can run longer (600 steps, bigger hollow search) so almost all reach the sea across the 12,000-block continents: 97 to 99% of springs on seeds 7 and 1 (C3, asked by Sami).
 - Chunk vertices are 12 bytes instead of 44, with an own vertex shader (`chunk.wesl`) and 16 bit indices: 149 KB per chunk instead of about 500 KB, no change in looks. The water surface is now exactly 1/8 block lower (was 0.12) (C2, optimization item 6).
 - New world rule, first step: grid cells can hold free-shape objects, not only blocks. A shape kit (boxes, wedges, cylinders, cones, blobs, curved tubes, small cubes on a fine grid), an object store with multi-cell footprints and turns, and the `/object` command (C1, asked by Sami). No object ships yet: the tree built for it was taken out at his request and comes back later. Not saved yet.
 - Mountains come as a few long ranges where tectonic plates collide (3 to 5% of land instead of 9%), continents are about 12,000 blocks across, and spawn no longer looks for peaks (C3, asked by Sami).
