@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Rivers can run longer (600 steps, bigger hollow search) so almost all reach the sea across the 12,000-block continents: 97 to 99% of springs on seeds 7 and 1 (C3, asked by Sami).
 - The blocky tree has a straight trunk and straight square branches, and a painted texture (bark grain, log-end rings, leaves); shapes can now carry texture coordinates (C1, asked by Sami).
 - Chunk vertices are 12 bytes instead of 44, with an own vertex shader (`chunk.wesl`) and 16 bit indices: 149 KB per chunk instead of about 500 KB, no change in looks. The water surface is now exactly 1/8 block lower (was 0.12) (C2, optimization item 6).
 - New world rule, first step: grid cells can hold free-shape objects, not only blocks. A shape kit (boxes, wedges, cylinders, cones, blobs, curved tubes, small cubes on a fine grid), an object store with multi-cell footprints and turns, and a blocky thin tree made of quarter-block logs and half-block leaves; try it with `/object tree` (C1, asked by Sami). Not saved yet, no trees in world generation yet.

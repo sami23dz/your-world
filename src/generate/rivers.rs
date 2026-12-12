@@ -17,9 +17,9 @@ const STEP: i32 = 24;
 /// One possible spring per square of this side.
 const SPRINGS: i32 = 384;
 /// Longest river, in steps.
-const LENGTH: usize = 400;
+const LENGTH: usize = 600;
 /// Most cells the search for a way out of a hollow looks at.
-const ESCAPE: usize = 3000;
+const ESCAPE: usize = 9000;
 /// Squares of land that remember which river pieces are near them.
 const REGION: i32 = 256;
 /// Farthest a river changes the land from its middle.
