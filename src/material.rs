@@ -1,5 +1,7 @@
 //! The block material: array texture, baked shading and distance haze.
 
+use std::sync::OnceLock;
+
 use bevy::{
     asset::{embedded_asset, load_embedded_asset},
     mesh::MeshVertexBufferLayoutRef,
@@ -51,6 +53,9 @@ impl From<&BlockMaterial> for Kind {
     }
 }
 
+/// The vertex shader for chunk meshes, kept here because `specialize` has no way to load it.
+static CHUNK_VERTEX: OnceLock<Handle<bevy::shader::Shader>> = OnceLock::new();
+
 impl Material for BlockMaterial {
     fn fragment_shader() -> ShaderRef {
         ShaderRef::Path(
@@ -82,6 +87,18 @@ impl Material for BlockMaterial {
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         let kind = key.bind_group_data;
+        // Chunk meshes are packed (see `render::PACKED`): they have our own vertex shader, and the
+        // shaders are told which of the usual vertex outputs it makes. The horizon is standard.
+        if kind != Kind::Horizon
+            && let Some(shader) = CHUNK_VERTEX.get()
+        {
+            descriptor.vertex.shader = shader.clone();
+            let outputs = ["VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_UVS_B", "VERTEX_COLORS"].map(|n| ShaderDefVal::Bool(n.into(), true));
+            descriptor.vertex.shader_defs.extend(outputs.clone());
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader_defs.extend(outputs);
+            }
+        }
         if let Some(fragment) = descriptor.fragment.as_mut() {
             for (name, on) in [
                 ("CUTOUT", kind == Kind::Cutout),
@@ -113,6 +130,8 @@ impl Plugin for BlockMaterialPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "blocks.wesl");
         embedded_asset!(app, "prepass.wesl");
+        embedded_asset!(app, "chunk.wesl");
+        let _ = CHUNK_VERTEX.set(load_embedded_asset!(app, "chunk.wesl"));
         let _: Handle<bevy::shader::Shader> = load_embedded_asset!(app, "blocks.wesl");
         app.add_plugins(MaterialPlugin::<BlockMaterial>::default());
     }
