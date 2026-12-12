@@ -26,7 +26,7 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 
 ## Traps (each one cost someone time)
 
-- **Block shader bindings** (group `MATERIAL_BIND_GROUP`): 0 textures, 1 sampler, 2 sky, 3 range (x fog start, y fog end, w daylight), 4 sun, 5 warm, 6 wind, 7 cover (the square the real chunks cover), 8 lamp (the cave glow). Take the next free number and change `material.rs` and `blocks.wesl` together.
+- **Block shader bindings** (group `MATERIAL_BIND_GROUP`): 0 textures, 1 sampler, 2 sky, 3 range (x fog start, y fog end, w daylight), 4 sun, 5 warm, 6 free (was wind; time now comes from Bevy's `globals.time`), 7 cover (the square the real chunks cover), 8 lamp (the cave glow). Take the next free number and change `material.rs` and `blocks.wesl` together.
 - **Update systems:** one `add_systems` tuple holds at most 20 systems. `src/lib.rs` is full: add new systems in their own `add_systems(Update, ...)` call.
 - **Two workers editing `lib.rs`, `material.rs` or `blocks.wesl`** conflict easily: say so in your claim file.
 - **Stacked PRs:** a PR based on another feature branch, merged after that branch's PR was merged, never reaches `main`. Always base PRs on `main`.
@@ -42,3 +42,4 @@ Rust, Bevy (one pinned version), Wasmtime. Everything is in one crate; `src/lib.
 ## Parallel worker coordination
 
 Sami may assign several Claude workers to separate tasks at the same time. Check [tasks/README.md](../tasks/README.md) and all active claims before editing. Treat shared integration points as conflict-sensitive: especially src/lib.rs, material.rs, shader bindings, world loading, save formats and shared resources. Do not assume separate task names imply separate files. Sami resolves ownership; each worker keeps its branch based on main and opens a PR into main.
+- **Never write to `Assets<BlockMaterial>` every frame.** `iter_mut`/`get_mut` mark the material changed, and Bevy then re-checks every chunk entity that uses it. Compare with `iter()` first and write only on a real change. Shader time comes from `globals.time` (the prepass declares its own `globals` at group 0 binding 1).

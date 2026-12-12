@@ -405,8 +405,10 @@ pub fn auto_quality(
     // all on screen (at most `view`).
     let center = chunk_of(player.feet().floor().as_ivec3());
     let cover = cover_rect(center, terrain.drawn_radius(center));
-    for (_, material) in materials.iter_mut() {
-        if material.range.y != end || material.cover != cover {
+    // Looking is free, but `iter_mut` marks every material as changed and makes Bevy check
+    // every chunk again, so only ask for it when something really changed.
+    if materials.iter().any(|(_, m)| m.range.y != end || m.cover != cover) {
+        for (_, material) in materials.iter_mut() {
             material.range.x = start;
             material.range.y = end;
             material.cover = cover;

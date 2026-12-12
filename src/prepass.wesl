@@ -4,17 +4,18 @@ import bevy_pbr::prepass::io::VertexOutput;
 @if(PREPASS_FRAGMENT)
 import bevy_pbr::prepass::io::FragmentOutput;
 import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_render::globals::Globals;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var layers: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var layers_sampler: sampler;
-// x time for the leaves in the wind (the prepass cannot see the globals)
-@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> wind: vec4<f32>;
+// The prepass view group has the globals at binding 1 (mesh_view_bindings puts them at 11).
+@group(0) @binding(1) var<uniform> globals: Globals;
 
 fn drop_holes(in: VertexOutput) {
     @if(CUTOUT) {
         let p = in.world_position.xyz;
-        let gust = sin(wind.x * 1.6 + p.x * 0.35 + p.z * 0.22);
-        let flutter = sin(wind.x * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
+        let gust = sin(globals.time * 1.6 + p.x * 0.35 + p.z * 0.22);
+        let flutter = sin(globals.time * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
         let uv = in.uv + vec2<f32>(gust + 0.4 * flutter, 0.6 * (gust - flutter)) * 0.045;
         let code = u32(in.uv_b.x + 0.5);
         var at = uv;
