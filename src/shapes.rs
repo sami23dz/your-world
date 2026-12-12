@@ -6,6 +6,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use std::collections::HashMap;
 
 /// Colour as sRGB 0..1.
 pub type Rgb = [f32; 3];
@@ -123,6 +124,31 @@ impl Geo {
         self.quad(c(-1.0, -1.0, 1.0), c(-1.0, -1.0, -1.0), c(1.0, -1.0, -1.0), c(1.0, -1.0, 1.0), mix(colour, [0.0; 3], 0.3));
         self.quad(c(-1.0, -1.0, 1.0), c(1.0, -1.0, 1.0), c(1.0, 1.0, 1.0), c(-1.0, 1.0, 1.0), colour);
         self.quad(c(1.0, -1.0, -1.0), c(-1.0, -1.0, -1.0), c(-1.0, 1.0, -1.0), c(1.0, 1.0, -1.0), colour);
+    }
+
+    /// Small cubes on a fine grid: `voxels` maps a cell of the fine grid to its colour; each cube is
+    /// `size` blocks wide and the cell (0,0,0) starts at `origin`. Faces hidden by a neighbour are left out.
+    pub fn add_voxels(&mut self, origin: Vec3, size: f32, voxels: &HashMap<IVec3, Rgb>) {
+        let mut cells: Vec<_> = voxels.iter().collect();
+        cells.sort_by_key(|(p, _)| (p.y, p.x, p.z));
+        for (&p, &colour) in cells {
+            let lo = origin + p.as_vec3() * size;
+            let hi = lo + Vec3::splat(size);
+            let c = |x: f32, y: f32, z: f32| Vec3::new(if x > 0.0 { hi.x } else { lo.x }, if y > 0.0 { hi.y } else { lo.y }, if z > 0.0 { hi.z } else { lo.z });
+            let faces: [(IVec3, [Vec3; 4]); 6] = [
+                (IVec3::X, [c(1.0, -1.0, -1.0), c(1.0, 1.0, -1.0), c(1.0, 1.0, 1.0), c(1.0, -1.0, 1.0)]),
+                (IVec3::NEG_X, [c(-1.0, -1.0, 1.0), c(-1.0, 1.0, 1.0), c(-1.0, 1.0, -1.0), c(-1.0, -1.0, -1.0)]),
+                (IVec3::Y, [c(-1.0, 1.0, -1.0), c(-1.0, 1.0, 1.0), c(1.0, 1.0, 1.0), c(1.0, 1.0, -1.0)]),
+                (IVec3::NEG_Y, [c(-1.0, -1.0, 1.0), c(-1.0, -1.0, -1.0), c(1.0, -1.0, -1.0), c(1.0, -1.0, 1.0)]),
+                (IVec3::Z, [c(-1.0, -1.0, 1.0), c(1.0, -1.0, 1.0), c(1.0, 1.0, 1.0), c(-1.0, 1.0, 1.0)]),
+                (IVec3::NEG_Z, [c(1.0, -1.0, -1.0), c(-1.0, -1.0, -1.0), c(-1.0, 1.0, -1.0), c(1.0, 1.0, -1.0)]),
+            ];
+            for (n, q) in faces {
+                if !voxels.contains_key(&(p + n)) {
+                    self.quad(q[0], q[1], q[2], q[3], colour);
+                }
+            }
+        }
     }
 
     /// A wedge (a ramp): a box whose top slopes down towards -Z. Base centre `base`, size `size`.
@@ -264,6 +290,19 @@ mod tests {
         assert!(faces_outward(&g, Vec3::new(1.0, 2.0, 3.0)));
         let (lo, hi) = g.bounds();
         assert!(lo.y > 0.99 && hi.y < 3.01);
+    }
+
+    #[test]
+    fn voxels_hide_shared_faces_and_face_outward() {
+        let mut v = HashMap::new();
+        v.insert(IVec3::new(0, 0, 0), [0.5; 3]);
+        v.insert(IVec3::new(1, 0, 0), [0.5; 3]);
+        let mut g = Geo::default();
+        g.add_voxels(Vec3::ZERO, 0.25, &v);
+        assert_eq!(g.triangles(), 10 * 2, "two cubes side by side show 10 faces");
+        assert!(faces_outward(&g, Vec3::new(0.25, 0.125, 0.125)));
+        let (lo, hi) = g.bounds();
+        assert!((hi.x - lo.x - 0.5).abs() < 1e-5);
     }
 
     #[test]
