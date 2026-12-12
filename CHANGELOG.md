@@ -5,6 +5,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 ## Unreleased
 
 - Chunk vertices are 12 bytes instead of 44, with an own vertex shader (`chunk.wesl`) and 16 bit indices: 149 KB per chunk instead of about 500 KB, no change in looks. The water surface is now exactly 1/8 block lower (was 0.12) (C2, optimization item 6).
+- New world rule, first step: grid cells can hold free-shape objects, not only blocks. A shape kit (boxes, wedges, cylinders, cones, blobs, curved tubes, small cubes on a fine grid), an object store with multi-cell footprints and turns, and a blocky thin tree made of quarter-block logs and half-block leaves; try it with `/object tree` (C1, asked by Sami). Not saved yet, no trees in world generation yet.
 - Mountains come as a few long ranges where tectonic plates collide (3 to 5% of land instead of 9%), continents are about 12,000 blocks across, and spawn no longer looks for peaks (C3, asked by Sami).
 - Real beaches: coasts get a shallow shelf and a gentle sandy slope (median 10 blocks of sand instead of 3), and fewer cliffs (C3, asked by Sami).
 - Chunk meshes take about 40% less memory: vertices go from 44 to 28 bytes and indices to 16 bit (308 KB per chunk instead of about 500 KB), no change in looks. Positions are not packed yet (C2, optimization item 6, part 1).

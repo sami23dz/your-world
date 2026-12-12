@@ -19,6 +19,8 @@ The only roadmap. Sami assigns tasks; do not skip ahead. Multiple Claude workers
 
 Infinite seeded world, saving, day and night, flowing water, sky and haze, sun shadows with quality levels, pollen and fireflies, leaf wind, main menu, settings with a button editor (`Theme` is ready to be opened to mods), horizon out to 4 km with gradual detail, view distance up to 32 chunks, a soft glow in caves. Screen-space AO is in the code but switched off. The documented rendering systems have not been comprehensively validated on a representative real phone; check the latest task evidence and CI before treating device support or performance as verified.
 
+Objects on the grid (Sami's new world rule, first slice done: shape kit, object store, renderer, blocky thin tree, `/object`; see `systems/objects.md`). Next, in order: place and break objects by hand and save them, collision, draw by chunk with simple far versions, trees from world generation and the horizon, `.glb` objects from mods, grids inside cells.
+
 Worlds screen: a list of worlds, New world and Edit forms with tabs (name, seed, mods per world, game mode), duplicate and delete (see `systems/menu-and-settings.md`).
 
 ## Known bugs

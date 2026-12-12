@@ -26,6 +26,7 @@ pub struct Env<'a> {
     pub player: &'a mut Player,
     pub blocks: &'a [BlockType],
     pub outfit: &'a mut crate::outfit::Outfit,
+    pub objects: &'a mut crate::objects::Objects,
 }
 
 /// The text to show: `Ok` is a result, `Err` is a mistake the player can fix.
@@ -104,8 +105,45 @@ impl CommandRegistry {
         registry.add("paint", "<slot> <colour>", "Recolours what you wear in a slot.", paint);
         registry.add("skin", "<colour>", "Changes your skin tone: pale, light, medium, tan, dark, deep, or #rrggbb.", skin);
         registry.add("eyes", "<colour>", "Changes your eye colour.", eyes);
+        registry.add("object", "[<name> [seed] | remove | clear]", "Lists the objects, stands one where you look (it is a free shape, not a block), removes the one you look at, or clears them all.", object);
         registry.add("locate", "<biome>", "Finds the nearest biome: ocean, plains, forest, mountains, river, pines, desert.", locate);
         registry
+    }
+}
+
+fn object(env: &mut Env, args: &[&str]) -> Reply {
+    use crate::objects::builtin;
+    let defs = builtin();
+    let aimed = || {
+        let (hit, _) = env.terrain.world.raycast(env.player.eye(), env.player.look(), 24.0)?;
+        Some(hit)
+    };
+    match args {
+        [] => Ok(format!("Objects: {}. Look at the ground and type /object <name> [seed].", defs.iter().map(|d| d.id).collect::<Vec<_>>().join(", "))),
+        ["clear"] => {
+            let n = env.objects.len();
+            env.objects.clear();
+            Ok(format!("Cleared {n} objects."))
+        }
+        ["remove"] => {
+            let hit = aimed().ok_or("Look at an object or the ground under it.")?;
+            let found = [hit + IVec3::Y, hit].into_iter().find(|c| env.objects.at(*c).is_some()).ok_or("No object there.")?;
+            env.objects.remove_at(&defs, found);
+            Ok("Removed.".into())
+        }
+        [name, rest @ ..] => {
+            let seed = match rest {
+                [] => (env.player.feet().x * 31.0 + env.player.feet().z * 17.0) as i32 as u32 ^ env.objects.len() as u32,
+                [s] => s.parse::<u32>().map_err(|_| format!("\"{s}\" is not a seed number."))?,
+                _ => return Err("Too many words: /object <name> [seed].".into()),
+            };
+            let hit = aimed().ok_or("Look at the ground (closer than 24 blocks).")?;
+            let origin = hit + IVec3::Y;
+            let turn = (env.player.yaw().rem_euclid(std::f32::consts::TAU) / std::f32::consts::FRAC_PI_2).round() as u8 % 4;
+            let world = &env.terrain.world;
+            env.objects.place(&defs, name, origin, turn, seed, |c| world.solid(c))?;
+            Ok(format!("Placed {name} at {} {} {} (seed {seed}).", origin.x, origin.y, origin.z))
+        }
     }
 }
 
@@ -565,6 +603,7 @@ mod tests {
         blocks: Vec<BlockType>,
         registry: CommandRegistry,
         outfit: crate::outfit::Outfit,
+        objects: crate::objects::Objects,
     }
 
     impl Game {
@@ -577,11 +616,11 @@ mod tests {
                     terrain.world.insert(IVec2::new(x, z), Chunk::empty());
                 }
             }
-            Game { terrain, clock: Clock::new(0.3, 600.0), player: Player::default(), blocks: mods.blocks, registry: CommandRegistry::builtin(), outfit: Default::default() }
+            Game { terrain, clock: Clock::new(0.3, 600.0), player: Player::default(), blocks: mods.blocks, registry: CommandRegistry::builtin(), outfit: Default::default(), objects: Default::default() }
         }
 
         fn run(&mut self, line: &str) -> Reply {
-            let mut env = Env { terrain: &mut self.terrain, clock: &mut self.clock, player: &mut self.player, blocks: &self.blocks, outfit: &mut self.outfit };
+            let mut env = Env { terrain: &mut self.terrain, clock: &mut self.clock, player: &mut self.player, blocks: &self.blocks, outfit: &mut self.outfit, objects: &mut self.objects };
             execute(&self.registry, line, &mut env)
         }
 
@@ -604,6 +643,33 @@ mod tests {
         assert_eq!(labels("locate de"), ["locate desert "]);
         assert!(labels("nonsense ").is_empty());
         assert!(labels("fill 1 2 3 4 5 6 stone r").contains(&"fill 1 2 3 4 5 6 stone replace ".to_string()));
+    }
+
+    #[test]
+    fn object_stands_a_tree_where_you_look_and_removes_it() {
+        let mut game = Game::new();
+        let stone = game.blocks.iter().position(|b| b.name == "stone").map(|i| i as u8 + 1).unwrap_or(1);
+        for x in -4..5 {
+            for z in -4..5 {
+                game.terrain.world.set(IVec3::new(x, 60, z), stone);
+            }
+        }
+        game.player.teleport(Vec3::new(0.5, 61.0, 0.5));
+        assert!(game.run("object").unwrap().contains("tree"));
+        game.player.teleport(Vec3::new(0.5, 200.0, 0.5));
+        assert!(game.run("object tree").is_err(), "nothing within reach to stand on");
+        game.player.teleport(Vec3::new(0.5, 61.0, 0.5));
+        game.player.look_down();
+        let reply = game.run("object tree 5").unwrap();
+        assert!(reply.contains("Placed tree"), "{reply}");
+        assert_eq!(game.objects.len(), 1);
+        assert!(game.run("object tree 5").unwrap_err().contains("taken"));
+        assert!(game.run("object chair").is_err());
+        game.run("object remove").unwrap();
+        assert!(game.objects.is_empty());
+        game.run("object tree 1").unwrap();
+        game.run("object clear").unwrap();
+        assert!(game.objects.is_empty());
     }
 
     #[test]

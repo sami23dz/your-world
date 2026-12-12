@@ -2,6 +2,9 @@ pub mod breaking;
 pub mod avatar;
 pub mod character;
 pub mod outfit;
+pub mod object_render;
+pub mod objects;
+pub mod shapes;
 pub mod cave_light;
 pub mod clock;
 pub mod commands;
@@ -58,7 +61,7 @@ pub fn main() {
                     ..default()
                 }),
         )
-        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin))
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin, object_render::ObjectPlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<lighting::Quality>()

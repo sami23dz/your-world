@@ -109,6 +109,7 @@ pub fn load_world(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<BlockMaterial>>,
     mut pending: ResMut<PendingWorld>,
+    mut objects: ResMut<crate::objects::Objects>,
     old: (Option<ResMut<Terrain>>, Option<ResMut<Horizon>>),
     mut player: Single<&mut Player>,
     mut status: Single<&mut Visibility, With<Status>>,
@@ -119,6 +120,8 @@ pub fn load_world(
         error!("World {id} is missing");
         return;
     };
+    // Objects are not saved yet, so a new world starts without the old one's.
+    objects.clear();
     let (old_terrain, old_horizon) = old;
     let view = old_terrain.as_ref().map(|t| t.view);
     if let Some(mut terrain) = old_terrain {
@@ -437,6 +440,21 @@ pub fn run_mods(time: Res<Time>, mut wait: Local<f32>, rules: Res<Rules>, mut te
 }
 
 impl Player {
+    /// Where the camera is.
+    pub fn eye(&self) -> Vec3 {
+        self.feet + Vec3::Y * (self.height - 0.2)
+    }
+
+    /// The way the camera looks.
+    pub fn look(&self) -> Vec3 {
+        Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch) * Vec3::NEG_Z
+    }
+
+    #[cfg(test)]
+    pub fn look_down(&mut self) {
+        self.pitch = -1.45;
+    }
+
     pub fn yaw(&self) -> f32 {
         self.yaw
     }
