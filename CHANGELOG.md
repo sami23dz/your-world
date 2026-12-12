@@ -5,6 +5,9 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 ## Unreleased
 
 - Chunk vertices are 12 bytes instead of 44, with an own vertex shader (`chunk.wesl`) and 16 bit indices: 149 KB per chunk instead of about 500 KB, no change in looks. The water surface is now exactly 1/8 block lower (was 0.12) (C2, optimization item 6).
+- Mountains come as a few long ranges where tectonic plates collide (3 to 5% of land instead of 9%), continents are about 12,000 blocks across, and spawn no longer looks for peaks (C3, asked by Sami).
+- Real beaches: coasts get a shallow shelf and a gentle sandy slope (median 10 blocks of sand instead of 3), and fewer cliffs (C3, asked by Sami).
+- Chunk meshes take about 40% less memory: vertices go from 44 to 28 bytes and indices to 16 bit (308 KB per chunk instead of about 500 KB), no change in looks. Positions are not packed yet (C2, optimization item 6, part 1).
 - Desert oases: a rare pond with a grass ring and palms, in a new Oasis biome (C3, asked by Sami).
 - Palms grow beside desert rivers and lakes and willows on plains and forest banks, each with its own log and leaf blocks and shape (C3, asked by Sami).
 - Birch and spruce have their own shapes: a slim birch with a light oval crown and side tufts, a spruce of drooping tiers (C3, asked by Sami).

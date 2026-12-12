@@ -10,6 +10,7 @@ use crate::noise::{fbm, hash, noise2, noise3, unit};
 use crate::world::{CHUNK, Chunk, HEIGHT};
 
 mod land;
+mod plates;
 mod rivers;
 
 /// Which land a world is made of. Worlds keep the recipe they were created with.
@@ -659,15 +660,12 @@ impl Generator {
             (hash(self.seed, 1, 2, 3) % 4000) as i32 - 2000,
             (hash(self.seed, 4, 5, 6) % 4000) as i32 - 2000,
         );
-        if self.recipe != CLASSIC
-            && let Some((x, z)) = self.scenic_spawn((start.x, start.y))
-        {
-            return IVec3::new(x, self.column(x, z).height + 1, z);
-        }
         let mut fallback = None;
+        // Continents are big, so the new land looks farther for dry ground than the classic one.
+        let reach = if self.recipe == CLASSIC { 24.0 } else { 48.0 };
         for i in 0..4000 {
             // Walk outward in a golden-angle spiral.
-            let (radius, angle) = ((i as f32).sqrt() * 24.0, i as f32 * 2.399_963);
+            let (radius, angle) = ((i as f32).sqrt() * reach, i as f32 * 2.399_963);
             let x = start.x + (angle.cos() * radius) as i32;
             let z = start.y + (angle.sin() * radius) as i32;
             let column = self.column(x, z);
@@ -1044,11 +1042,50 @@ mod tests {
     }
 
     #[test]
+    fn coasts_have_beaches_and_most_are_not_cliffs() {
+        let g = generator(7).with_recipe(LATEST);
+        let sea = g.sea;
+        let (mut widths, mut cliffs) = (Vec::new(), 0);
+        for z in (-3000..3000).step_by(240) {
+            let mut prev = g.column(-3000, z).height - sea;
+            for x in -2999..3000 {
+                let h = g.column(x, z).height - sea;
+                if prev < 0 && h >= 0 {
+                    let mut w = 0;
+                    while g.column(x + w, z).height - sea <= 1 && w < 200 {
+                        w += 1;
+                    }
+                    let up = (0..5).map(|k| g.column(x + k, z).height - sea).max().unwrap_or(0);
+                    cliffs += (up > 4) as usize;
+                    widths.push(w);
+                }
+                prev = h;
+            }
+        }
+        widths.sort();
+        let median = widths[widths.len() / 2];
+        // Before the shoreline shaping the median was 3 and 3 in 10 coasts were cliffs.
+        assert!(median >= 6, "median beach {median} over {} coasts", widths.len());
+        assert!(cliffs * 6 < widths.len(), "{cliffs} cliffs in {} coasts", widths.len());
+    }
+
+    #[test]
     fn a_desert_oasis_has_a_pond_a_grass_ring_and_palms() {
         let g = generator(7).with_recipe(LATEST);
+        let (mut cx, mut cz) = (0, 0);
+        'scan: for z in (2000..14000).step_by(40) {
+            for x in (-12000..12000).step_by(40) {
+                let c = g.column(x, z);
+                if c.biome == Biome::Oasis && c.water > c.height {
+                    (cx, cz) = (x, z);
+                    break 'scan;
+                }
+            }
+        }
+        assert!(cx != 0 || cz != 0, "no oasis found");
         let (mut ponds, mut ring) = (0, 0);
-        for x in -4020..-3900 {
-            for z in 8540..8660 {
+        for x in cx - 60..cx + 60 {
+            for z in cz - 60..cz + 60 {
                 let c = g.column(x, z);
                 ponds += (c.biome == Biome::Oasis && c.water > c.height) as i32;
                 ring += (c.biome == Biome::Oasis) as i32;
@@ -1058,8 +1095,8 @@ mod tests {
         let mut palms = 0;
         for class in [SMALL, HOUSE] {
             let spacing = SIZES[class].1;
-            for gz in (8560 / spacing)..(8640 / spacing) {
-                for gx in (-4000 / spacing)..(-3920 / spacing) {
+            for gz in ((cz - 80) / spacing)..((cz + 80) / spacing) {
+                for gx in ((cx - 80) / spacing)..((cx + 80) / spacing) {
                     palms += matches!(g.tree_in(class, gx, gz), Some((_, Species::Palm))) as i32;
                 }
             }
@@ -1072,8 +1109,8 @@ mod tests {
         let g = generator(7).with_recipe(LATEST);
         let mut count = std::collections::HashMap::new();
         let mut highest = 0;
-        for x in (-6000..6000).step_by(24) {
-            for z in (-6000..6000).step_by(24) {
+        for x in (-12000..12000).step_by(48) {
+            for z in (-12000..12000).step_by(48) {
                 let c = g.column(x, z);
                 highest = highest.max(c.height);
                 *count.entry(format!("{:?}", c.biome)).or_insert(0) += 1;
@@ -1151,7 +1188,7 @@ mod tests {
         let spruce = g.species_blocks[Species::Pine as usize].1;
         assert!((-4..=4).any(|d| has(cold + IVec2::new(d, 0), spruce) || has(cold + IVec2::new(0, d), spruce)));
         let peak = (0..250000)
-            .map(|i| IVec2::new((i % 500 - 250) * 2, (i / 500 - 250) * 2))
+            .map(|i| IVec2::new((i % 500 - 250) * 4, (i / 500 - 250) * 4))
             .find(|p| g.column(p.x * CHUNK + 8, p.y * CHUNK + 8).height > g.sea + 190)
             .unwrap();
         assert!(has(peak, g.snow));

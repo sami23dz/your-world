@@ -11,8 +11,12 @@ const LATITUDE: f32 = 12000.0;
 const CONTINENT_SHIFT: f32 = -0.14;
 /// How many blocks the middle of a continent stands above its coast.
 const INLAND_RISE: f32 = 20.0;
+/// Scale of the continent noise: continents come out about twice this wide.
+const CONTINENT_SIZE: f32 = 6400.0;
 /// Oases: one candidate pond per cell of this many blocks.
 const OASIS_CELL: i32 = 260;
+/// How many blocks a gentle coast lifts the seabed near the shore, making a shallow shelf and a flat beach.
+const BEACH_LIFT: f32 = 19.0;
 
 impl Generator {
     /// Temperature and moisture, roughly -0.6..0.6. North (negative z) is cold and south is
@@ -36,7 +40,7 @@ impl Generator {
     /// The world map: how far inland a spot is. Below -0.22 is deep sea, above 0.05 is land.
     /// Continents are about 6,000 blocks across, with small islands out at sea.
     pub(super) fn continent(&self, x: f32, z: f32) -> f32 {
-        let big = fbm(self.salt(106), x / 3200.0, z / 3200.0, 4) * 1.5;
+        let big = fbm(self.salt(106), x / CONTINENT_SIZE, z / CONTINENT_SIZE, 4) * 1.5;
         let isles = smooth(0.28, 0.4, fbm(self.salt(121), x / 380.0, z / 380.0, 3)) * 0.32 - 0.2;
         (big + CONTINENT_SHIFT).max(isles)
     }
@@ -53,7 +57,7 @@ impl Generator {
 
         // Mountains: sharp ridges.
         // Ranges stand inland; coasts and islands are low.
-        let range = smooth(0.0, 0.38, fbm(self.salt(111), wx / 900.0, wz / 900.0, 3)) * smooth(0.0, 0.3, continent);
+        let range = self.orogen(wx, wz) * smooth(0.0, 0.3, continent);
         if range > 0.0 {
             let ridge = (1.0 - fbm(self.salt(112), wx / 260.0, wz / 260.0, 4).abs() * 2.4).max(0.0);
             let mut rise = range * range * (0.2 + ridge * ridge * 0.95) * self.mountains * 1.35;
@@ -69,7 +73,22 @@ impl Generator {
         h += smooth(0.0, 0.5, continent) * INLAND_RISE;
         let shore = smooth(-0.22, 0.05, continent);
         let floor = sea - 24.0 + rolling * 6.0;
-        (floor + (h - floor) * shore, range, shore)
+        (self.shoreline(wx, wz, continent, floor + (h - floor) * shore), range, shore)
+    }
+
+    /// Shapes the coast. Left alone, the ground drops 25 blocks within about 50 blocks of the
+    /// coast, so the sand is 3 blocks wide. Near the coast, everything below about 6 above
+    /// the sea is lifted, the lowest most: that makes a shallow shelf offshore and stretches
+    /// the band around sea level into a long gentle beach. Some coasts stay steep cliffs.
+    fn shoreline(&self, wx: f32, wz: f32, continent: f32, height: f32) -> f32 {
+        let near = smooth(-0.19, -0.10, continent) * (1.0 - smooth(0.10, 0.35, continent));
+        if near <= 0.0 {
+            return height;
+        }
+        let cliffs = smooth(0.4, 0.62, fbm(self.salt(180), wx / 800.0, wz / 800.0, 2));
+        let lift = BEACH_LIFT * near * (1.0 - cliffs * 0.9);
+        let above = smooth(-24.0, 6.0, height - self.sea as f32);
+        height + lift * (1.0 - above)
     }
 
     /// The oasis pond reaching a block: the water surface height, the distance from the pond's
@@ -163,31 +182,5 @@ impl Generator {
     pub(super) fn snow_line(&self, x: i32, z: i32) -> i32 {
         let (temp, _) = self.climate(x as f32, z as f32);
         self.sea + 105 + (temp * 90.0) as i32
-    }
-
-    /// Dry land by a river with mountains in sight, so a new world opens on a view.
-    pub(super) fn scenic_spawn(&self, start: (i32, i32)) -> Option<(i32, i32)> {
-        let mut plain = None;
-        for i in 0..6000 {
-            let (radius, angle) = ((i as f32).sqrt() * 40.0, i as f32 * 2.399_963);
-            let x = start.0 + (angle.cos() * radius) as i32;
-            let z = start.1 + (angle.sin() * radius) as i32;
-            let c = self.land_column(x, z);
-            if !matches!(c.biome, Biome::Plains | Biome::Forest) || c.height <= self.sea {
-                continue;
-            }
-            plain = plain.or(Some((x, z)));
-            let river = self.river(x, z, self.ground(x as f32, z as f32)).away < 60.0;
-            let peaks = river
-                && (0..12).any(|k| {
-                    let a = k as f32 / 12.0 * std::f32::consts::TAU;
-                    let far = self.land_column(x + (a.cos() * 320.0) as i32, z + (a.sin() * 320.0) as i32);
-                    far.height > self.sea + 100
-                });
-            if peaks && c.biome == Biome::Plains {
-                return Some((x, z));
-            }
-        }
-        plain
     }
 }
