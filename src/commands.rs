@@ -112,13 +112,16 @@ impl CommandRegistry {
 }
 
 fn object(env: &mut Env, args: &[&str]) -> Reply {
-    use crate::objects::builtin;
-    let defs = builtin();
+    object_with(env, &crate::objects::builtin(), args)
+}
+
+fn object_with(env: &mut Env, defs: &[crate::objects::ObjectDef], args: &[&str]) -> Reply {
     let aimed = || {
         let (hit, _) = env.terrain.world.raycast(env.player.eye(), env.player.look(), 24.0)?;
         Some(hit)
     };
     match args {
+        [] if defs.is_empty() => Ok("No objects yet.".into()),
         [] => Ok(format!("Objects: {}. Look at the ground and type /object <name> [seed].", defs.iter().map(|d| d.id).collect::<Vec<_>>().join(", "))),
         ["clear"] => {
             let n = env.objects.len();
@@ -128,7 +131,7 @@ fn object(env: &mut Env, args: &[&str]) -> Reply {
         ["remove"] => {
             let hit = aimed().ok_or("Look at an object or the ground under it.")?;
             let found = [hit + IVec3::Y, hit].into_iter().find(|c| env.objects.at(*c).is_some()).ok_or("No object there.")?;
-            env.objects.remove_at(&defs, found);
+            env.objects.remove_at(defs, found);
             Ok("Removed.".into())
         }
         [name, rest @ ..] => {
@@ -141,7 +144,7 @@ fn object(env: &mut Env, args: &[&str]) -> Reply {
             let origin = hit + IVec3::Y;
             let turn = (env.player.yaw().rem_euclid(std::f32::consts::TAU) / std::f32::consts::FRAC_PI_2).round() as u8 % 4;
             let world = &env.terrain.world;
-            env.objects.place(&defs, name, origin, turn, seed, |c| world.solid(c))?;
+            env.objects.place(defs, name, origin, turn, seed, |c| world.solid(c))?;
             Ok(format!("Placed {name} at {} {} {} (seed {seed}).", origin.x, origin.y, origin.z))
         }
     }
@@ -646,30 +649,39 @@ mod tests {
     }
 
     #[test]
-    fn object_stands_a_tree_where_you_look_and_removes_it() {
+    fn object_stands_where_you_look_and_removes_it() {
+        use crate::objects::ObjectDef;
+        let defs = [ObjectDef { id: "post", name: "Post", footprint: IVec3::new(1, 2, 1), build: |_| crate::shapes::Geo::default() }];
         let mut game = Game::new();
-        let stone = game.blocks.iter().position(|b| b.name == "stone").map(|i| i as u8 + 1).unwrap_or(1);
+        let stone = game.id("stone");
         for x in -4..5 {
             for z in -4..5 {
                 game.terrain.world.set(IVec3::new(x, 60, z), stone);
             }
         }
+        let mut run = |game: &mut Game, line: &str| -> Reply {
+            let mut env = Env { terrain: &mut game.terrain, clock: &mut game.clock, player: &mut game.player, blocks: &game.blocks, outfit: &mut game.outfit, objects: &mut game.objects };
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            object_with(&mut env, &defs, &parts)
+        };
         game.player.teleport(Vec3::new(0.5, 61.0, 0.5));
-        assert!(game.run("object").unwrap().contains("tree"));
+        assert!(run(&mut game, "").unwrap().contains("post"));
         game.player.teleport(Vec3::new(0.5, 200.0, 0.5));
-        assert!(game.run("object tree").is_err(), "nothing within reach to stand on");
+        assert!(run(&mut game, "post").is_err(), "nothing within reach to stand on");
         game.player.teleport(Vec3::new(0.5, 61.0, 0.5));
         game.player.look_down();
-        let reply = game.run("object tree 5").unwrap();
-        assert!(reply.contains("Placed tree"), "{reply}");
+        let reply = run(&mut game, "post 5").unwrap();
+        assert!(reply.contains("Placed post"), "{reply}");
         assert_eq!(game.objects.len(), 1);
-        assert!(game.run("object tree 5").unwrap_err().contains("taken"));
-        assert!(game.run("object chair").is_err());
-        game.run("object remove").unwrap();
+        assert!(run(&mut game, "post 5").unwrap_err().contains("taken"));
+        assert!(run(&mut game, "chair").is_err());
+        run(&mut game, "remove").unwrap();
         assert!(game.objects.is_empty());
-        game.run("object tree 1").unwrap();
-        game.run("object clear").unwrap();
+        run(&mut game, "post 1").unwrap();
+        run(&mut game, "clear").unwrap();
         assert!(game.objects.is_empty());
+        // The game itself ships no objects yet, so the real command says so.
+        assert_eq!(game.run("object").unwrap(), "No objects yet.");
     }
 
     #[test]
