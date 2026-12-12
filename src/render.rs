@@ -9,7 +9,8 @@ use bevy::{
     render::renderer::RenderDevice,
     asset::RenderAssetUsages,
     image::ImageSampler,
-    mesh::{AttributeQuantization, Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology},
+    shape::Aabb3d,
+    mesh::{Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
     image::{ImageAddressMode, ImageSamplerDescriptor},
     render::render_resource::{
@@ -407,35 +408,80 @@ pub type ChunkMeshes = [Option<Mesh>; 4];
 const DEPTH_FADE: f32 = 14.0;
 const DEEP_AFTER: i32 = 10;
 
+/// A chunk vertex is three 32 bit words (12 bytes instead of the usual 44). It takes the place of
+/// the position attribute (same id, so Bevy still finds it) and `chunk.wesl` unpacks it:
+/// - word 0: x and z in eighths of a block (8 bits each), y in eighths (12 bits)
+/// - word 1: texture layer (9), turn (4), baked shade as sRGB byte (8), grass flag (1),
+///   and how the picture is laid on the face (6, see `uv_selector`)
+/// - word 2: grass tint, three bytes, each 0..3 in 255 steps
+pub const PACKED: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Position", 0, VertexFormat::Uint32x3);
+
+fn pack(position: Vec3, selector: u32, layer: u16, turn: u8, shade: u8, grass: bool, tint: [f32; 3]) -> [u32; 3] {
+    let eighths = position * 8.0;
+    debug_assert!(eighths.fract() == Vec3::ZERO && eighths.cmpge(Vec3::ZERO).all(), "{position}");
+    debug_assert!(eighths.x <= 255.0 && eighths.z <= 255.0 && eighths.y <= 4095.0, "{position}");
+    debug_assert!(layer < 512 && turn < 16);
+    let byte = |t: f32| (t * (255.0 / 3.0)).round().clamp(0.0, 255.0) as u32;
+    [
+        eighths.x as u32 | (eighths.z as u32) << 8 | (eighths.y as u32) << 16,
+        layer as u32 | (turn as u32) << 9 | (shade as u32) << 13 | (grass as u32) << 21 | selector << 22,
+        byte(tint[0]) | byte(tint[1]) << 8 | byte(tint[2]) << 16,
+    ]
+}
+
+/// How a face's picture sits on it, in 6 bits: the axis along which the picture runs across the face
+/// (2 bits) and whether it runs backwards (1), then the same for up the face (3 bits).
+/// The shader makes the picture coordinate from the position along those axes; the picture repeats
+/// once per block, so only the part after the point matters.
+fn uv_selector(corners: &[[f32; 3]; 4]) -> u32 {
+    let along = |from: [f32; 3], to: [f32; 3]| {
+        let d = Vec3::from(to) - Vec3::from(from);
+        let axis = (0..3).find(|&a| d[a] != 0.0).unwrap_or(0) as u32;
+        axis | ((d[axis as usize] < 0.0) as u32) << 2
+    };
+    along(corners[0], corners[1]) | along(corners[3], corners[0]) << 3
+}
+
+/// What the shader makes of a selector and a position (the picture coordinate, up to whole tiles).
+#[cfg(test)]
+fn uv_of(position: Vec3, selector: u32) -> Vec2 {
+    let pick = |s: u32| position[(s & 3) as usize] * if s & 4 != 0 { -1.0 } else { 1.0 };
+    Vec2::new(pick(selector & 7), pick(selector >> 3))
+}
+
 #[derive(Default)]
 struct Builder {
-    positions: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
-    layers: Vec<[f32; 2]>,
-    colors: Vec<[f32; 4]>,
+    vertices: Vec<[u32; 3]>,
     indices: Vec<u32>,
+    min: Vec3,
+    max: Vec3,
 }
 
 impl Builder {
-    /// Packs the vertices from 44 bytes to 28: both uv sets as 16 bit numbers, colour as half floats
-    /// (grass tints go above 1, so 8 bit would clip them), indices as 16 bit. Positions stay full
-    /// size: packing them made every chunk invisible in Bevy 0.20.1 (cause not found).
+    fn vertex(&mut self, position: Vec3, packed: [u32; 3]) {
+        if self.vertices.is_empty() {
+            (self.min, self.max) = (position, position);
+        }
+        (self.min, self.max) = (self.min.min(position), self.max.max(position));
+        self.vertices.push(packed);
+    }
+
+    /// Indices go down to 16 bit when the mesh is small enough, which most chunks are.
     fn mesh(self) -> Option<Mesh> {
-        if self.positions.is_empty() {
+        if self.vertices.is_empty() {
             return None;
         }
-        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.layers)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-            .with_inserted_indices(Indices::U32(self.indices));
-        let args = MeshCompressionArgs {
-            compress_indices: true,
-            quantize_attributes: (&[(Mesh::ATTRIBUTE_COLOR.id, AttributeQuantization::Float16)]).into(),
-            compress_attributes: MeshAttributeCompressionFlags::COMPRESS_UV0 | MeshAttributeCompressionFlags::COMPRESS_UV1,
+        let indices = if self.vertices.len() <= u16::MAX as usize {
+            Indices::U16(self.indices.iter().map(|&i| i as u16).collect())
+        } else {
+            Indices::U32(self.indices)
         };
-        mesh.compressed_mesh(&args).ok()
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(PACKED, VertexAttributeValues::Uint32x3(self.vertices))
+            .with_inserted_indices(indices);
+        // Bevy cannot work the box out of packed positions, and needs it for culling.
+        mesh.final_aabb = Some(Aabb3d { min: self.min.into(), max: self.max.into() });
+        Some(mesh)
     }
 }
 
@@ -612,7 +658,6 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
         }
     }
 
-    let light: [f32; 256] = std::array::from_fn(|i| Color::srgb(i as f32 / 255.0, 0.0, 0.0).to_linear().red);
     let mut parts: [Builder; 4] = Default::default();
     let size = IVec3::new(CHUNK, chunk.top, CHUNK);
     let mut mask: Vec<Option<Face>> = Vec::new();
@@ -655,29 +700,18 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
                     let mut scale = Vec3::ONE;
                     (scale[u], scale[v]) = (w as f32, h as f32);
                     let points = corners.map(|c| origin + Vec3::from_array(c) * scale);
-                    // Texture repeats once per block.
-                    let (across, up) = (points[0].distance(points[1]), points[0].distance(points[3]));
-                    let uvs = [[0.0, up], [across, up], [across, 0.0], [0.0, 0.0]];
-
                     let part = &mut parts[face.part];
-                    let start = part.positions.len() as u32;
+                    let start = part.vertices.len() as u32;
+                    let selector = uv_selector(&corners);
                     for k in 0..4 {
                         let mut position = points[k];
                         if face.lowered && corners[k][1] > 0.5 {
-                            position.y -= 0.12;
+                            position.y -= 0.125;
                         }
-                        part.positions.push(position.to_array());
-                        part.uvs.push(uvs[k]);
-                        let l = light[face.shade[k] as usize];
-                        if face.tinted {
-                            // The shader keeps the tint to the green parts and reads the plain shade from here.
-                            let t = tint_at(&area.tint, position.x, position.z);
-                            part.layers.push([face.layer as f32 + face.turn as f32 * 1024.0, 1.0 + l]);
-                            part.colors.push([l * t[0], l * t[1], l * t[2], 1.0]);
-                        } else {
-                            part.layers.push([face.layer as f32 + face.turn as f32 * 1024.0, 0.0]);
-                            part.colors.push([l, l, l, 1.0]);
-                        }
+                        // The shader keeps the tint to the green parts and reads the plain shade from the grass flag.
+                        let tint = if face.tinted { tint_at(&area.tint, position.x, position.z) } else { [1.0; 3] };
+                        let packed = pack(position, selector, face.layer, face.turn, face.shade[k], face.tinted, tint);
+                        part.vertex(position, packed);
                     }
                     // Split the quad along the diagonal that keeps shadows even.
                     let s = face.shade.map(u16::from);
@@ -734,10 +768,9 @@ mod tests {
         chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
     }
 
-    /// Packed meshes are small, and the packed layer code and tint flag read back right.
+    /// Chunk vertices are 12 bytes and use 16 bit indices; the numbers survive packing.
     #[test]
     fn packed_vertices_are_small_and_keep_their_numbers() {
-        use bevy::mesh::VertexAttributeValues;
         let blocks = crate::mods::base_mod().unwrap().blocks;
         let mut chunk = Chunk::empty();
         chunk.set(4, 4, 4, 3);
@@ -746,12 +779,39 @@ mod tests {
         chunks[4] = Arc::new(chunk);
         let built = chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT }, &blocks);
         let mesh = built.into_iter().flatten().next().unwrap();
-        assert_eq!(mesh.get_vertex_size(), 28);
+        assert_eq!(mesh.get_vertex_size(), 12);
         assert!(matches!(mesh.indices(), Some(Indices::U16(_))));
-        let Some(VertexAttributeValues::Unorm16x2(layers)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1) else {
-            panic!("uv_b is not packed");
-        };
-        assert_eq!(layers.len(), 24);
+        let aabb = mesh.final_aabb.unwrap();
+        assert_eq!((Vec3::from(aabb.min), Vec3::from(aabb.max)), (Vec3::splat(4.0).with_x(4.0), Vec3::splat(5.0)));
+        assert_eq!(PACKED.id, Mesh::ATTRIBUTE_POSITION.id);
+        let Some(VertexAttributeValues::Uint32x3(words)) = mesh.attribute(PACKED) else { panic!("not packed") };
+        assert_eq!(words.len(), 24);
+        let w = pack(Vec3::new(16.0, 383.875, 0.125), 0b101_011, 495, 8, 200, true, [2.6, 1.0, 0.5]);
+        assert_eq!(w[0], 128 | 1 << 8 | 3071 << 16);
+        assert_eq!(w[1], 495 | 8 << 9 | 200 << 13 | 1 << 21 | 0b101_011 << 22);
+        let [r, g, b] = [w[2] & 255, w[2] >> 8 & 255, w[2] >> 16];
+        assert_eq!([(r as f32 * 3.0 / 255.0 * 10.0).round(), g as f32 * 3.0 / 255.0, (b as f32 * 3.0 / 255.0 * 10.0).round()], [26.0, 1.0, 5.0]);
+        assert_eq!(pack(Vec3::ZERO, 0, 0, 0, 0, false, [1.0; 3])[2], 85 | 85 << 8 | 85 << 16);
+    }
+
+    /// The picture coordinate the shader makes from the position matches the old stored one
+    /// (distance along the face from the corner), except for whole tiles, which do not show.
+    #[test]
+    fn pictures_sit_on_faces_as_before() {
+        for (_, _, _, corners) in FACES {
+            let selector = uv_selector(&corners);
+            let (origin, scale) = (Vec3::new(3.0, 7.0, 5.0), Vec3::new(2.0, 3.0, 4.0));
+            let points = corners.map(|c| origin + Vec3::from_array(c) * scale);
+            let (across, up) = (points[0].distance(points[1]), points[0].distance(points[3]));
+            let old = [[0.0, up], [across, up], [across, 0.0], [0.0, 0.0]];
+            for k in 0..4 {
+                let new = uv_of(points[k], selector);
+                for (a, b) in [(new.x, old[k][0]), (new.y, old[k][1])] {
+                    let d = (a - b).rem_euclid(1.0);
+                    assert!(d < 1e-4 || d > 1.0 - 1e-4, "{corners:?} corner {k}: {a} vs {b}");
+                }
+            }
+        }
     }
 
     #[test]
