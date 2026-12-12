@@ -31,3 +31,5 @@ Round 2 (saved for later, not started, ask Sami first):
 ## Next steps (so anyone can continue)
 
 - Items 8, 9: ask Sami first.
+
+Update (C2, 2026-12-12): PR "fix-material-churn" removed the per-frame material writes (stream.rs auto_quality, material.rs blow). Audit findings still open, in order: render-resolution scale option, faster/stronger auto-quality, merge faces by moving `turn` into chunk.wesl, cheaper water/sky shaders, edit meshing off the main thread. Ask Sami before each.

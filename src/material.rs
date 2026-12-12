@@ -41,9 +41,6 @@ pub struct BlockMaterial {
     /// Soft light around the player underground: x strength, y reach in blocks.
     #[uniform(8)]
     pub lamp: Vec4,
-    /// x is the time that moves the leaves. Both the picture and the AO pass read it.
-    #[uniform(6)]
-    pub wind: Vec4,
     pub kind: Kind,
 }
 
@@ -113,14 +110,6 @@ impl Material for BlockMaterial {
             descriptor.primitive.cull_mode = None;
         }
         Ok(())
-    }
-}
-
-/// Keeps the leaves blowing.
-pub fn blow(time: Res<Time>, mut materials: ResMut<Assets<BlockMaterial>>) {
-    let now = time.elapsed_secs() % 3600.0;
-    for (_, material) in materials.iter_mut() {
-        material.wind.x = now;
     }
 }
 

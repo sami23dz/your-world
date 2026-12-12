@@ -102,7 +102,6 @@ pub fn main() {
                 controls::build_hud.run_if(menu::hud_visible),
                 controls::read_input.run_if(menu::playing),
                 clock::tick_clock,
-                material::blow,
                 menu::drift.run_if(menu::in_menu),
                 player::move_player.run_if(menu::playing),
                 sky::update,

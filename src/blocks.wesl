@@ -21,8 +21,6 @@ import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_text
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var<uniform> cover: vec4<f32>;
 // soft light around the player underground: x strength, y reach in blocks
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var<uniform> lamp: vec4<f32>;
-// x time for the leaves in the wind
-@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> wind: vec4<f32>;
 
 @if(WATER)
 fn speck(p: vec2<f32>) -> f32 {
@@ -60,8 +58,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         // Wind: gusts roll across the treetops, so leaves flutter.
         @if(CUTOUT) {
             let p = mesh.world_position.xyz;
-            let gust = sin(wind.x * 1.6 + p.x * 0.35 + p.z * 0.22);
-            let flutter = sin(wind.x * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
+            let gust = sin(globals.time * 1.6 + p.x * 0.35 + p.z * 0.22);
+            let flutter = sin(globals.time * 3.1 + p.x * 1.7 + p.y * 1.3 + p.z * 1.1);
             uv = uv + vec2<f32>(gust + 0.4 * flutter, 0.6 * (gust - flutter)) * 0.045;
         }
         let code = u32(mesh.uv_b.x + 0.5);
@@ -115,14 +113,14 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             // In steps of an eighth of a block, to match the pixel textures.
             let q = floor(mesh.world_position.xyz * 8.0) / 8.0;
             let across = select(q.x, q.z, abs(n.x) > 0.5);
-            let wide = grain(vec2<f32>(across * 1.3, q.y * 0.16 + wind.x * 1.3));
-            let fine = grain(vec2<f32>(across * 3.7 + 9.0, q.y * 0.55 + wind.x * 4.0));
+            let wide = grain(vec2<f32>(across * 1.3, q.y * 0.16 + globals.time * 1.3));
+            let fine = grain(vec2<f32>(across * 3.7 + 9.0, q.y * 0.55 + globals.time * 4.0));
             let foam = smoothstep(0.42, 0.85, wide * 0.65 + fine * 0.55);
             color = mix(color, vec4<f32>(0.82, 0.92, 1.0, 0.95), foam);
         } else if n.y > 0.5 {
             // The surface: small ripples tilt the normal, in quarter-block steps like the textures.
             let q = floor(mesh.world_position.xz * 4.0) / 4.0;
-            let t = wind.x * 0.7;
+            let t = globals.time * 0.7;
             let h = grain(q * 0.45 + vec2<f32>(t * 0.6, t * 0.3)) + 0.5 * grain(q * 1.1 - vec2<f32>(t * 0.9, -t * 0.5));
             let hx = grain((q + vec2<f32>(0.25, 0.0)) * 0.45 + vec2<f32>(t * 0.6, t * 0.3))
                 + 0.5 * grain((q + vec2<f32>(0.25, 0.0)) * 1.1 - vec2<f32>(t * 0.9, -t * 0.5));
@@ -215,7 +213,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Valley mist: a layer over low land, drifting in slow patches.
     let low = 1.0 - smoothstep(60.0, 125.0, mesh.world_position.y);
     let wp = mesh.world_position.xz;
-    let drift = 0.6 + 0.4 * sin(wp.x * 0.013 + wind.x * 0.03) * sin(wp.y * 0.017 - wind.x * 0.02 + wp.x * 0.004);
+    let drift = 0.6 + 0.4 * sin(wp.x * 0.013 + globals.time * 0.03) * sin(wp.y * 0.017 - globals.time * 0.02 + wp.x * 0.004);
     let mist = warm.a * low * drift * clamp((dist - 6.0) / 110.0, 0.0, 1.0) * 0.7;
     haze = 1.0 - (1.0 - haze) * (1.0 - mist);
     // Light scattered toward the sun: far land on the sun's side glows through the haze.

@@ -186,7 +186,6 @@ pub fn load_world(
             warm: clock.warm_uniform(),
             cover: Vec4::ZERO,
             lamp: crate::cave_light::lamp(0.0),
-            wind: Vec4::ZERO,
             kind,
         }));
     let mut terrain = Terrain::new(generator, registry.id("water"), [solid, cutout, water]);

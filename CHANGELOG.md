@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Less CPU work per frame: the game no longer rewrites every chunk material each frame (leaf-wind timer and auto-quality did), which made Bevy re-check every chunk each frame; shaders now read Bevy's own clock (C2, from a code audit for low fps; not measured on a phone).
 - Rain shadow: wind from the west, so land east of a mountain range is drier and the west side wetter; deserts and plains follow the ranges (C3, asked by Sami).
 - The far land is only hidden over chunks that are really drawn, so a chunk still loading no longer leaves a see-through hole in a mountain (C3, Sami's cave bug; likely cause, not confirmed in a screenshot).
 - Rivers can run longer (600 steps, bigger hollow search) so almost all reach the sea across the 12,000-block continents: 97 to 99% of springs on seeds 7 and 1 (C3, asked by Sami).
