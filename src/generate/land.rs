@@ -18,16 +18,49 @@ const OASIS_CELL: i32 = 260;
 /// How many blocks a gentle coast lifts the seabed near the shore, making a shallow shelf and a flat beach.
 const BEACH_LIFT: f32 = 19.0;
 
+/// Blocks between the points where wind and mountains are measured.
+const RAIN_CELL: f32 = 160.0;
+/// How much moisture a full rain shadow removes, and a full windward lift adds.
+const RAIN_SHADOW: f32 = 0.8;
+const RAIN_LIFT: f32 = 0.15;
+
 impl Generator {
     /// Temperature and moisture, roughly -0.6..0.6. North (negative z) is cold and south is
     /// hot, mild around the start; coasts are wetter and continent interiors drier.
     pub(super) fn climate(&self, x: f32, z: f32) -> (f32, f32) {
         let latitude = (z / LATITUDE).clamp(-1.0, 1.0) * 0.55;
         let coast = 1.0 - smooth(0.0, 0.6, self.continent(x, z));
+        let (shadow, lift) = self.rain(x, z);
         (
             latitude + fbm(self.salt(101), x / 1700.0, z / 1700.0, 3) * 0.7,
-            fbm(self.salt(102), x / 1200.0, z / 1200.0, 3) + coast * 0.15 - 0.05,
+            fbm(self.salt(102), x / 1200.0, z / 1200.0, 3) + coast * 0.15 - 0.05 - shadow * RAIN_SHADOW + lift * RAIN_LIFT,
         )
+    }
+
+    /// Wind and mountains. The wind blows from the west, so rain falls on the west side of a
+    /// range and the land east of it is dry: returns (shadow, lift), each 0 to 1. `shadow` is
+    /// how much range lies upwind (west, up to 2,400 blocks, nearer counts more); `lift` is how
+    /// close the range is just downwind (east), where the air is pushed up and rains out.
+    /// Measured on a 160-block grid, cached, and blended between the four nearest points.
+    pub(super) fn rain(&self, x: f32, z: f32) -> (f32, f32) {
+        let (fx, fz) = (x / RAIN_CELL, z / RAIN_CELL);
+        let (ix, iz) = (fx.floor() as i32, fz.floor() as i32);
+        let (tx, tz) = (fx - ix as f32, fz - iz as f32);
+        let at = |dx, dz| self.rain_point(ix + dx, iz + dz);
+        let mix = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+        mix(mix(at(0, 0), at(1, 0), tx), mix(at(0, 1), at(1, 1), tx), tz)
+    }
+
+    fn rain_point(&self, ix: i32, iz: i32) -> (f32, f32) {
+        if let Some(found) = self.rain.lock().unwrap().get(&(ix, iz)) {
+            return *found;
+        }
+        let (x, z) = (ix as f32 * RAIN_CELL, iz as f32 * RAIN_CELL);
+        let range = |wx: f32| smooth(0.15, 0.7, self.orogen(wx, z) * smooth(0.0, 0.3, self.continent(wx, z)));
+        let shadow = (1..=8).map(|k| range(x - k as f32 * 300.0) * (1.0 - k as f32 * 0.09)).fold(0.0, f32::max);
+        let lift = (1..=3).map(|k| range(x + k as f32 * 250.0) * (1.0 - k as f32 * 0.2)).fold(0.0, f32::max);
+        self.rain.lock().unwrap().insert((ix, iz), (shadow, lift));
+        (shadow, lift)
     }
 
     fn warp(&self, fx: f32, fz: f32) -> (f32, f32) {

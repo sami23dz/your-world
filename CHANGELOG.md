@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Rain shadow: wind from the west, so land east of a mountain range is drier and the west side wetter; deserts and plains follow the ranges (C3, asked by Sami).
 - The far land is only hidden over chunks that are really drawn, so a chunk still loading no longer leaves a see-through hole in a mountain (C3, Sami's cave bug; likely cause, not confirmed in a screenshot).
 - Rivers can run longer (600 steps, bigger hollow search) so almost all reach the sea across the 12,000-block continents: 97 to 99% of springs on seeds 7 and 1 (C3, asked by Sami).
 - The blocky tree has a straight trunk and straight square branches, and a painted texture (bark grain, log-end rings, leaves); shapes can now carry texture coordinates (C1, asked by Sami).

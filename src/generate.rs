@@ -73,6 +73,8 @@ pub struct Generator {
     trees: f32,
     caves: f32,
     rivers: Arc<rivers::Rivers>,
+    /// Mountain barriers west and east of a point, on a coarse grid (see `rain`).
+    rain: Arc<std::sync::Mutex<std::collections::HashMap<(i32, i32), (f32, f32)>>>,
     /// Mods that get to reshape each chunk after the built-in terrain.
     mods: Arc<Registry>,
 }
@@ -176,6 +178,7 @@ impl Generator {
             trees: mods.setting("tree_density", 1.0).clamp(0.0, 2.0),
             caves: mods.setting("cave_size", 1.0).clamp(0.0, 2.5),
             rivers: Default::default(),
+            rain: Default::default(),
             mods: Arc::new(mods.clone()),
         }
     }
@@ -1140,6 +1143,27 @@ mod tests {
         }
         let share = land as f32 / total as f32;
         assert!((0.25..0.6).contains(&share), "land share {share}");
+    }
+
+    #[test]
+    fn land_east_of_a_range_is_in_its_rain_shadow() {
+        let g = generator(7).with_recipe(LATEST);
+        // The strongest spot of a range near the one at 1500 -12300.
+        let (mut best, mut at) = (0.0, (0.0, 0.0));
+        for x in (-1500..4500).step_by(50) {
+            for z in (-14500..-10500).step_by(50) {
+                let r = g.orogen(x as f32, z as f32) * smooth(0.0, 0.3, g.continent(x as f32, z as f32));
+                if r > best {
+                    (best, at) = (r, (x as f32, z as f32));
+                }
+            }
+        }
+        assert!(best > 0.6, "no range found: {best}");
+        let (x, z) = at;
+        let (west_shadow, west_lift) = g.rain(x - 700.0, z);
+        let (east_shadow, east_lift) = g.rain(x + 700.0, z);
+        assert!(east_shadow > west_shadow + 0.2, "shadow west {west_shadow} east {east_shadow}");
+        assert!(west_lift > east_lift, "lift west {west_lift} east {east_lift}");
     }
 
     #[test]
