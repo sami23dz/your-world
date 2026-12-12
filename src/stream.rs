@@ -95,6 +95,14 @@ impl Terrain {
             && (-self.view..=self.view).all(|z| (-self.view..=self.view).all(|x| self.shown.contains_key(&(center + IVec2::new(x, z)))))
     }
 
+    /// How many rings of chunks around `center` are really drawn: 0 is the middle chunk alone,
+    /// -1 not even that. The horizon is only hidden over these, so a chunk that is still loading
+    /// shows the far land's solid shell instead of a hole you can see through.
+    pub fn drawn_radius(&self, center: IVec2) -> i32 {
+        let ring_drawn = |k: i32| (-k..=k).all(|z| (-k..=k).all(|x| (x.abs() != k && z.abs() != k) || self.shown.contains_key(&(center + IVec2::new(x, z)))));
+        (0..=self.view).take_while(|&k| ring_drawn(k)).last().unwrap_or(-1)
+    }
+
     /// Chunks whose faces or corner shadows a change at `cell` can reach.
     fn touched(cell: IVec3, list: &mut Vec<IVec2>) {
         for offset in [-1, 0, 1].into_iter().flat_map(|x| [-1, 0, 1].map(|z| IVec3::new(x, 0, z))) {
@@ -290,6 +298,17 @@ pub fn stream_chunks(
     }
 }
 
+/// The square of chunks `radius` rings around `center`, as min x, min z, max x, max z in blocks.
+/// A negative radius gives an empty square.
+pub fn cover_rect(center: IVec2, radius: i32) -> Vec4 {
+    Vec4::new(
+        ((center.x - radius) * CHUNK) as f32,
+        ((center.y - radius) * CHUNK) as f32,
+        ((center.x + radius + 1) * CHUNK) as f32,
+        ((center.y + radius + 1) * CHUNK) as f32,
+    )
+}
+
 /// Lets flowing water move on a few times a second.
 pub fn flow_water(time: Res<Time>, mut wait: Local<f32>, mut terrain: ResMut<Terrain>) {
     *wait += time.delta_secs();
@@ -382,14 +401,10 @@ pub fn auto_quality(
     // Haze hides where the loaded world ends, or, with a horizon, where the horizon ends.
     let reach = HORIZON_REACH[settings.horizon.min(HORIZON_REACH.len() - 1)];
     let (start, end) = if reach > 0.0 { ((reach * 0.1).min(100.0), reach) } else { fog_range(terrain.view) };
-    // The real chunks: the player's chunk and `view` more on every side.
+    // The real chunks that are drawn: the player's chunk and as many rings around it as are
+    // all on screen (at most `view`).
     let center = chunk_of(player.feet().floor().as_ivec3());
-    let cover = Vec4::new(
-        ((center.x - terrain.view) * CHUNK) as f32,
-        ((center.y - terrain.view) * CHUNK) as f32,
-        ((center.x + terrain.view + 1) * CHUNK) as f32,
-        ((center.y + terrain.view + 1) * CHUNK) as f32,
-    );
+    let cover = cover_rect(center, terrain.drawn_radius(center));
     for (_, material) in materials.iter_mut() {
         if material.range.y != end || material.cover != cover {
             material.range.x = start;
@@ -417,6 +432,32 @@ mod tests {
         assert!(terrain.settled(center));
         terrain.shown.remove(&center);
         assert!(!terrain.settled(center));
+    }
+
+    #[test]
+    fn the_horizon_is_only_hidden_over_chunks_that_are_drawn() {
+        let mut terrain = Terrain::new(Generator::new(1, &crate::mods::base_mod().unwrap()), 0, Default::default());
+        terrain.view = 2;
+        let center = IVec2::new(-3, 4);
+        assert_eq!(terrain.drawn_radius(center), -1);
+        for z in -2..=2 {
+            for x in -2..=2 {
+                if (x, z) != (2, 2) {
+                    terrain.shown.insert(center + IVec2::new(x, z), [Entity::PLACEHOLDER; 4]);
+                }
+            }
+        }
+        // One chunk in the outer ring is still loading: only the ring inside it counts.
+        assert_eq!(terrain.drawn_radius(center), 1);
+        let rect = cover_rect(center, 1);
+        assert_eq!(rect, Vec4::new(-64.0, 48.0, -16.0, 96.0));
+        terrain.shown.insert(center + IVec2::new(2, 2), [Entity::PLACEHOLDER; 4]);
+        assert_eq!(terrain.drawn_radius(center), 2);
+        // A hole in the middle leaves nothing covered, even with every outer chunk there.
+        terrain.shown.remove(&center);
+        assert_eq!(terrain.drawn_radius(center), -1);
+        let empty = cover_rect(center, -1);
+        assert!(empty.x > empty.z && empty.y > empty.w);
     }
 
     #[test]
