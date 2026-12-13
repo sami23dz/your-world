@@ -68,6 +68,8 @@ pub enum Screen {
     Playing,
     /// The command line is open over the live game: the world keeps running, the player stands still.
     Console,
+    /// The backpack is open over the live game: the world keeps running, the player stands still.
+    Inventory,
 }
 
 pub fn playing(screen: Res<Screen>) -> bool {
@@ -75,7 +77,7 @@ pub fn playing(screen: Res<Screen>) -> bool {
 }
 
 pub fn in_menu(screen: Res<Screen>) -> bool {
-    !matches!(*screen, Screen::Playing | Screen::Console)
+    !matches!(*screen, Screen::Playing | Screen::Console | Screen::Inventory)
 }
 
 /// The on-screen controls are shown while playing and while being edited.
@@ -217,7 +219,7 @@ pub fn show(
         Screen::EditHud => settings_ui::spawn_editor(&mut commands, &theme),
         Screen::Worlds => worlds_ui::spawn_list(&mut commands, &theme, &worlds),
         Screen::NewWorld | Screen::EditWorld => worlds_ui::spawn_form(&mut commands, &theme, &worlds),
-        Screen::Playing | Screen::Console => {}
+        Screen::Playing | Screen::Console | Screen::Inventory => {}
     }
 }
 

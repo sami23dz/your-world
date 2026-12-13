@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- Inventory: breaking a block in Survival puts it in your bag, placing uses it up; real hotbar with icons and counts, a Bag button and screen (Creative has a Blocks tab with infinite blocks); saved per world (C2).
 - New "Resolution" setting (100% to 50%): the 3D world is drawn smaller and stretched, the HUD stays sharp; phones start at 75% (C2, from the fps audit; not measured on a phone).
 - New Video setting Leaves: See-through or Solid. Solid leaves have no holes and hide faces behind them, about 26% fewer vertices in forest chunks (C1, asked by Sami)
 - Less CPU work per frame: the game no longer rewrites every chunk material each frame (leaf-wind timer and auto-quality did), which made Bevy re-check every chunk each frame; shaders now read Bevy's own clock (C2, from a code audit for low fps; not measured on a phone).

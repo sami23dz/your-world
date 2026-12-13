@@ -9,7 +9,7 @@ use bevy::{
 };
 
 use crate::clock::Clock;
-use crate::controls::{Action, HOTBAR, Intent};
+use crate::controls::{Action, Intent};
 use crate::horizon::{Horizon, Palette};
 use crate::material::{BlockMaterial, Kind};
 use crate::menu::{Home, MENU_TIME, Screen};
@@ -356,6 +356,8 @@ pub fn edit_blocks(
     rules: Res<Rules>,
     mode: Res<crate::breaking::GameMode>,
     mut cracking: ResMut<crate::breaking::Cracking>,
+    mut inventory: ResMut<crate::inventory::Inventory>,
+    blocks: Res<Blocks>,
     player: Single<(&mut Player, &Transform)>,
     mut gizmos: Gizmos,
 ) {
@@ -380,7 +382,11 @@ pub fn edit_blocks(
                 let name = (id as usize).checked_sub(1).and_then(|i| rules.0.blocks.get(i)).map_or("", |b| b.name.as_str());
                 if cracking.time >= crate::breaking::seconds(name) {
                     cracking.reset();
+                    let before = terrain.world.get(hit);
                     apply(&mut terrain, &rules, Action::Break, hit, 0);
+                    if terrain.world.get(hit) == 0 {
+                        keep(&mut inventory, &mode, &blocks, before);
+                    }
                 }
             }
             None => cracking.reset(),
@@ -397,18 +403,29 @@ pub fn edit_blocks(
         player.cooldown[slot] = REPEAT;
         let (cell, id) = match action {
             Action::Break => (hit, 0),
-            // The hotbar is empty until there is an inventory to fill it.
-            _ => match HOTBAR[intent.selected] {
-                Some(id) => (front, id),
+            _ => match inventory.slots[intent.selected] {
+                Some(stack) => (front, stack.id),
                 None => continue,
             },
         };
         if id != 0 && World::overlaps_player(cell, player.feet, player.height) {
             continue;
         }
+        let before = terrain.world.get(cell);
         apply(&mut terrain, &rules, action, cell, id);
+        if action == Action::Break && terrain.world.get(cell) == 0 {
+            keep(&mut inventory, &mode, &blocks, before);
+        } else if action == Action::Place && !mode.instant() && terrain.world.get(cell) == id {
+            inventory.use_one(intent.selected);
+        }
         break;
     }
+}
+
+/// Survival keeps the block that was just broken.
+fn keep(inventory: &mut crate::inventory::Inventory, mode: &crate::breaking::GameMode, blocks: &Blocks, id: u8) {
+    let names: Vec<String> = blocks.0.iter().map(|b| b.name.clone()).collect();
+    crate::inventory::collect(inventory, mode, &names, id);
 }
 
 /// Breaks or places a block. Mods can forbid it, and can ask for blocks of their own to change.
