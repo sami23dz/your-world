@@ -61,6 +61,8 @@ pub struct Terrain {
     pub generator: Generator,
     materials: [Handle<BlockMaterial>; 3],
     pub view: i32,
+    /// The Leaves setting, given to every chunk mesh.
+    solid_leaves: bool,
     generating: HashMap<IVec2, Task<Chunk>>,
     meshing: HashMap<IVec2, Task<ChunkMeshes>>,
     /// Chunks on screen: one entity per mesh kind.
@@ -79,12 +81,21 @@ impl Terrain {
             generator,
             materials,
             view: START_VIEW,
+            solid_leaves: false,
             generating: HashMap::new(),
             meshing: HashMap::new(),
             shown: HashMap::new(),
             dirty: Vec::new(),
             dirty_flow: Vec::new(),
             water: Water::default(),
+        }
+    }
+
+    /// Switches the Leaves setting and redraws what is on screen, a few chunks per frame.
+    pub fn set_solid_leaves(&mut self, on: bool) {
+        if self.solid_leaves != on {
+            self.solid_leaves = on;
+            self.dirty_flow = self.shown.keys().copied().collect();
         }
     }
 
@@ -189,7 +200,7 @@ impl Terrain {
             .flat_map(|z| (-1..=1).map(move |x| pos + IVec2::new(x, z)))
             .map_while(|p| self.world.chunk(p))
             .collect();
-        Some(Area { chunks: chunks.try_into().ok()?, origin: pos, tint: NO_TINT })
+        Some(Area { chunks: chunks.try_into().ok()?, origin: pos, tint: NO_TINT, solid_leaves: self.solid_leaves })
     }
 
     fn show(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, pos: IVec2, built: ChunkMeshes) {
@@ -368,6 +379,7 @@ pub fn auto_quality(
     let dt = time.delta_secs().min(0.1);
     // What the player chose stays as chosen; only "Auto" follows the frame rate.
     let (auto_view, auto_shadows) = (settings.view.is_none(), settings.shadows.is_none());
+    terrain.set_solid_leaves(settings.solid_leaves);
     if let Some(view) = settings.view
         && terrain.view != view
     {
@@ -479,7 +491,7 @@ mod tests {
         for x in 0..6 {
             terrain.shown.insert(at(x), [Entity::PLACEHOLDER; 4]);
         }
-        let area = Area { chunks: std::array::from_fn(|_| Arc::new(Chunk::empty())), origin: IVec2::ZERO, tint: NO_TINT };
+        let area = Area { chunks: std::array::from_fn(|_| Arc::new(Chunk::empty())), origin: IVec2::ZERO, tint: NO_TINT, solid_leaves: false };
         terrain.start_mesh(at(0), area, &[]);
         // 9 is not on screen.
         terrain.dirty_flow = [0, 9, 1, 2, 3, 4].map(at).to_vec();

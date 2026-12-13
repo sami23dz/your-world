@@ -33,7 +33,7 @@ pub const HORIZON_REACH: [f32; 6] = [0.0, 288.0, 576.0, 1152.0, 2304.0, 4608.0];
 /// The view distances (chunks) a player can pick; option 0 is Auto.
 pub const VIEW_STEPS: [i32; 13] = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32];
 
-pub const DEFS: [Def; 6] = [
+pub const DEFS: [Def; 7] = [
     Def {
         tab: Tab::Video,
         label: "View distance",
@@ -66,6 +66,14 @@ pub const DEFS: [Def; 6] = [
         get: |s| ((s.fov - 50.0) / 5.0).round().clamp(0.0, 12.0) as usize,
         set: |s, i| s.fov = 50.0 + 5.0 * i as f32,
         text: |i| format!("{} deg", 50 + 5 * i),
+    },
+    Def {
+        tab: Tab::Video,
+        label: "Leaves",
+        count: 2,
+        get: |s| s.solid_leaves as usize,
+        set: |s, i| s.solid_leaves = i == 1,
+        text: |i| ["See-through", "Solid"][i].into(),
     },
     Def {
         tab: Tab::Controls,
@@ -169,12 +177,14 @@ pub struct Settings {
     pub fov: f32,
     pub sensitivity: f32,
     pub invert_y: bool,
+    /// Leaves are solid blocks without holes: less to draw.
+    pub solid_leaves: bool,
     pub layout: HudLayout,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { view: None, shadows: None, horizon: 2, fov: 70.0, sensitivity: 1.0, invert_y: false, layout: HudLayout::default() }
+        Settings { view: None, shadows: None, horizon: 2, fov: 70.0, sensitivity: 1.0, invert_y: false, solid_leaves: false, layout: HudLayout::default() }
     }
 }
 
@@ -190,7 +200,7 @@ impl Settings {
         out.push_str(&format!("view={}\n", self.view.map_or("auto".to_string(), |v| v.to_string())));
         out.push_str(&format!("shadows={}\n", self.shadows.map_or("auto", |v| ["off", "medium", "high"][v as usize])));
         out.push_str(&format!("horizon={}\n", self.horizon));
-        out.push_str(&format!("fov={}\nsensitivity={}\ninvert_y={}\n", self.fov, self.sensitivity, self.invert_y));
+        out.push_str(&format!("fov={}\nsensitivity={}\ninvert_y={}\nsolid_leaves={}\n", self.fov, self.sensitivity, self.invert_y, self.solid_leaves));
         for (i, item) in self.layout.items.iter().enumerate() {
             out.push_str(&format!("piece{i}={},{},{}\n", item.offset.x, item.offset.y, item.scale));
         }
@@ -225,6 +235,7 @@ impl Settings {
                 "fov" => s.fov = number(value).map_or(s.fov, |v| v.clamp(50.0, 110.0)),
                 "sensitivity" => s.sensitivity = number(value).map_or(s.sensitivity, |v| v.clamp(0.25, 2.5)),
                 "invert_y" => s.invert_y = value == "true",
+                "solid_leaves" => s.solid_leaves = value == "true",
                 key => {
                     let Some(i) = key.strip_prefix("piece").and_then(|n| n.parse::<usize>().ok()).filter(|&i| i < PIECES) else {
                         continue;
@@ -318,7 +329,7 @@ mod tests {
 
     #[test]
     fn settings_survive_saving() {
-        let mut s = Settings { view: Some(5), shadows: Some(2), horizon: 5, fov: 95.0, sensitivity: 1.75, invert_y: true, ..default() };
+        let mut s = Settings { view: Some(5), shadows: Some(2), horizon: 5, fov: 95.0, sensitivity: 1.75, invert_y: true, solid_leaves: true, ..default() };
         s.layout.move_to(2, Vec2::new(400.0, 250.0), SCREEN);
         s.layout.resize(3, 1.3, SCREEN);
         assert_eq!(Settings::from_text(&s.to_text()), s);
