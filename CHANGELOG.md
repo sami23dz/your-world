@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- New "Resolution" setting (100% to 50%): the 3D world is drawn smaller and stretched, the HUD stays sharp; phones start at 75% (C2, from the fps audit; not measured on a phone).
 - New Video setting Leaves: See-through or Solid. Solid leaves have no holes and hide faces behind them, about 26% fewer vertices in forest chunks (C1, asked by Sami)
 - Less CPU work per frame: the game no longer rewrites every chunk material each frame (leaf-wind timer and auto-quality did), which made Bevy re-check every chunk each frame; shaders now read Bevy's own clock (C2, from a code audit for low fps; not measured on a phone).
 - Rain shadow: wind from the west, so land east of a mountain range is drier and the west side wetter; deserts and plains follow the ranges (C3, asked by Sami).
