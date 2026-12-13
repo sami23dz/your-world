@@ -29,6 +29,7 @@ mod player;
 pub mod settings;
 mod settings_ui;
 mod render;
+mod scale;
 mod sky;
 mod stream;
 
@@ -105,6 +106,7 @@ pub fn main() {
                 menu::drift.run_if(menu::in_menu),
                 player::move_player.run_if(menu::playing),
                 sky::update,
+                scale::apply_scale,
                 lighting::update,
                 lighting::apply_ssao,
                 particles::update,

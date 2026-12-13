@@ -33,7 +33,10 @@ pub const HORIZON_REACH: [f32; 6] = [0.0, 288.0, 576.0, 1152.0, 2304.0, 4608.0];
 /// The view distances (chunks) a player can pick; option 0 is Auto.
 pub const VIEW_STEPS: [i32; 13] = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32];
 
-pub const DEFS: [Def; 7] = [
+/// Fractions of the screen resolution the 3D world is drawn at. Option 0 is full.
+pub const RENDER_SCALES: [f32; 5] = [1.0, 0.85, 0.75, 0.6, 0.5];
+
+pub const DEFS: [Def; 8] = [
     Def {
         tab: Tab::Video,
         label: "View distance",
@@ -50,6 +53,14 @@ pub const DEFS: [Def; 7] = [
         get: |s| s.horizon,
         set: |s, i| s.horizon = i.min(HORIZON_REACH.len() - 1),
         text: |i| if i == 0 { "Off".into() } else { format!("{} chunks", HORIZON_REACH[i] as i32 / 16) },
+    },
+    Def {
+        tab: Tab::Video,
+        label: "Resolution",
+        count: RENDER_SCALES.len(),
+        get: |s| s.scale,
+        set: |s, i| s.scale = i.min(RENDER_SCALES.len() - 1),
+        text: |i| format!("{}%", (RENDER_SCALES[i] * 100.0).round() as i32),
     },
     Def {
         tab: Tab::Video,
@@ -174,6 +185,8 @@ pub struct Settings {
     pub shadows: Option<u8>,
     /// Index into `HORIZON_REACH`.
     pub horizon: usize,
+    /// Index into `RENDER_SCALES`.
+    pub scale: usize,
     pub fov: f32,
     pub sensitivity: f32,
     pub invert_y: bool,
@@ -184,9 +197,12 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { view: None, shadows: None, horizon: 2, fov: 70.0, sensitivity: 1.0, invert_y: false, solid_leaves: false, layout: HudLayout::default() }
+        Settings { view: None, shadows: None, horizon: 2, scale: DEFAULT_SCALE, fov: 70.0, sensitivity: 1.0, invert_y: false, solid_leaves: false, layout: HudLayout::default() }
     }
 }
+
+/// Phones start at 75%: the picture is a little softer and the game runs a lot lighter.
+const DEFAULT_SCALE: usize = if cfg!(target_os = "android") { 2 } else { 0 };
 
 const FILE: &str = "settings.txt";
 
@@ -199,7 +215,7 @@ impl Settings {
         let mut out = String::new();
         out.push_str(&format!("view={}\n", self.view.map_or("auto".to_string(), |v| v.to_string())));
         out.push_str(&format!("shadows={}\n", self.shadows.map_or("auto", |v| ["off", "medium", "high"][v as usize])));
-        out.push_str(&format!("horizon={}\n", self.horizon));
+        out.push_str(&format!("horizon={}\nscale={}\n", self.horizon, self.scale));
         out.push_str(&format!("fov={}\nsensitivity={}\ninvert_y={}\nsolid_leaves={}\n", self.fov, self.sensitivity, self.invert_y, self.solid_leaves));
         for (i, item) in self.layout.items.iter().enumerate() {
             out.push_str(&format!("piece{i}={},{},{}\n", item.offset.x, item.offset.y, item.scale));
@@ -232,6 +248,7 @@ impl Settings {
                     }
                 }
                 "horizon" => s.horizon = value.parse::<usize>().ok().filter(|&v| v < HORIZON_REACH.len()).unwrap_or(s.horizon),
+                "scale" => s.scale = value.parse::<usize>().ok().filter(|&v| v < RENDER_SCALES.len()).unwrap_or(s.scale),
                 "fov" => s.fov = number(value).map_or(s.fov, |v| v.clamp(50.0, 110.0)),
                 "sensitivity" => s.sensitivity = number(value).map_or(s.sensitivity, |v| v.clamp(0.25, 2.5)),
                 "invert_y" => s.invert_y = value == "true",
@@ -329,7 +346,7 @@ mod tests {
 
     #[test]
     fn settings_survive_saving() {
-        let mut s = Settings { view: Some(5), shadows: Some(2), horizon: 5, fov: 95.0, sensitivity: 1.75, invert_y: true, solid_leaves: true, ..default() };
+        let mut s = Settings { view: Some(5), shadows: Some(2), horizon: 5, scale: 3, fov: 95.0, sensitivity: 1.75, invert_y: true, solid_leaves: true, ..default() };
         s.layout.move_to(2, Vec2::new(400.0, 250.0), SCREEN);
         s.layout.resize(3, 1.3, SCREEN);
         assert_eq!(Settings::from_text(&s.to_text()), s);
