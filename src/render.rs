@@ -358,6 +358,9 @@ pub struct Area {
     pub origin: IVec2,
     /// How grass is coloured here.
     pub tint: Tint,
+    /// Leaves count as solid blocks (the Leaves setting): drawn without holes, and they hide faces
+    /// behind them, so there is much less to draw.
+    pub solid_leaves: bool,
 }
 
 impl Area {
@@ -548,7 +551,11 @@ impl Mesher<'_> {
 
     /// Full blocks that hide everything behind them.
     fn solid(&self, id: u8) -> bool {
-        !matches!(self.pattern(id), None | Some(LEAVES) | Some(WATER))
+        match self.pattern(id) {
+            None | Some(WATER) => false,
+            Some(LEAVES) => self.area.solid_leaves,
+            Some(_) => true,
+        }
     }
 
     /// A leaf with leaves or solid blocks on all six sides.
@@ -590,7 +597,8 @@ impl Mesher<'_> {
             }
         }
         if leaf {
-            buried = self.buried(cell);
+            // With solid leaves every leaf is drawn without holes, like a buried one.
+            buried = self.area.solid_leaves || self.buried(cell);
         }
 
         // Deeper under the ground is darker, but never black.
@@ -652,7 +660,7 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
                 .rev()
                 .find(|&y| {
                     let id = mesher.cells.get(IVec3::new(x, y, z));
-                    mesher.solid(id) && !matches!(mesher.pattern(id), Some(4 | 8))
+                    mesher.solid(id) && !matches!(mesher.pattern(id), Some(4 | 8 | LEAVES))
                 })
                 .unwrap_or(0);
         }
@@ -742,7 +750,7 @@ mod tests {
             let empty = Arc::new(Chunk::empty());
             let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
             chunks[4] = Arc::new(chunk);
-            let area = Area { chunks, origin: IVec2::ZERO, tint: NO_TINT };
+            let area = Area { chunks, origin: IVec2::ZERO, tint: NO_TINT, solid_leaves: false };
             let mesher = Mesher { area: &area, cells: Cells::new(&area), blocks: &blocks, layout: Layout::new(&blocks), sky: [[0; 18]; 18] };
             let east = FACES.iter().position(|f| f.0 == [1, 0, 0]).unwrap();
             mesher.face(IVec3::new(4, 5, 4), east).unwrap().layer % 3
@@ -765,7 +773,7 @@ mod tests {
         let empty = Arc::new(Chunk::empty());
         let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
         chunks[4] = Arc::new(chunk);
-        chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
+        chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT, solid_leaves: false }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
     }
 
     /// Chunk vertices are 12 bytes and use 16 bit indices; the numbers survive packing.
@@ -777,7 +785,7 @@ mod tests {
         let empty = Arc::new(Chunk::empty());
         let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
         chunks[4] = Arc::new(chunk);
-        let built = chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT }, &blocks);
+        let built = chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT, solid_leaves: false }, &blocks);
         let mesh = built.into_iter().flatten().next().unwrap();
         assert_eq!(mesh.get_vertex_size(), 12);
         assert!(matches!(mesh.indices(), Some(Indices::U16(_))));
@@ -896,6 +904,31 @@ mod tests {
     }
 
     #[test]
+    fn solid_leaves_draw_less_and_without_holes() {
+        let ball = |solid: bool| {
+            let blocks = crate::mods::base_mod().unwrap().blocks;
+            let mut chunk = Chunk::empty();
+            for x in 0..5 {
+                for y in 0..5 {
+                    for z in 0..5 {
+                        chunk.set(4 + x, 4 + y, 4 + z, 5);
+                    }
+                }
+            }
+            let empty = Arc::new(Chunk::empty());
+            let mut chunks: [Arc<Chunk>; 9] = std::array::from_fn(|_| empty.clone());
+            chunks[4] = Arc::new(chunk);
+            chunk_mesh(&Area { chunks, origin: IVec2::ZERO, tint: NO_TINT, solid_leaves: solid }, &blocks).map(|m| m.map_or(0, |m| m.count_vertices() / 4))
+        };
+        let [see_solid, see_cutout, ..] = ball(false);
+        let [solid_solid, solid_cutout, ..] = ball(true);
+        assert!(see_cutout > 0 && solid_cutout == 0, "no cut-out faces with solid leaves");
+        assert!(solid_solid < see_solid + see_cutout, "solid leaves draw fewer faces: {solid_solid} against {}", see_solid + see_cutout);
+        // A 5x5x5 block of leaves shows only its six sides (at most 6 * 25 faces; equal faces merge).
+        assert!((1..=150).contains(&solid_solid), "{solid_solid}");
+    }
+
+    #[test]
     fn mod_textures_replace_the_generated_pixels() {
         let mut r = crate::mods::base_mod().unwrap();
         let red: Vec<u8> = (0..TILE * TILE).flat_map(|_| [200, 10, 20, 255]).collect();
@@ -936,7 +969,8 @@ mod tests {
         std::fs::write(std::env::var("YW_ATLAS").unwrap(), out).unwrap();
     }
 
-    /// Counts the vertices of real terrain: `cargo test vertex_count -- --ignored --nocapture`.
+    /// Counts the vertices of real terrain: `cargo test vertex_count -- --ignored --nocapture`
+    /// (set `YW_SOLID=1` for solid leaves).
     #[test]
     #[ignore]
     fn vertex_count() {
@@ -945,11 +979,14 @@ mod tests {
         let mut total = 0;
         let mut quads = 0;
         let mut bytes = 0;
-        for cx in -3..3 {
-            for cz in -3..3 {
+        // `YW_AT=chunk_x,chunk_z` moves the sample to another place.
+        let at: Vec<i32> = std::env::var("YW_AT").unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect();
+        let (ox, oz) = (at.first().copied().unwrap_or(0), at.get(1).copied().unwrap_or(0));
+        for cx in ox - 3..ox + 3 {
+            for cz in oz - 3..oz + 3 {
                 let chunks: [Arc<Chunk>; 9] =
                     std::array::from_fn(|i| Arc::new(generator.chunk(IVec2::new(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1))));
-                let meshes = chunk_mesh(&Area { chunks, origin: IVec2::new(cx, cz), tint: NO_TINT }, &registry.blocks);
+                let meshes = chunk_mesh(&Area { chunks, origin: IVec2::new(cx, cz), tint: NO_TINT, solid_leaves: std::env::var("YW_SOLID").is_ok() }, &registry.blocks);
                 total += meshes.iter().flatten().map(|m| m.count_vertices()).sum::<usize>();
                 bytes += meshes.iter().flatten().map(|m| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, |b| b.len())).sum::<usize>();
                 quads += 1;
