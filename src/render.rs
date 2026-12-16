@@ -162,7 +162,7 @@ fn pixel(block: &BlockType, face: usize, px: u32, py: u32, seed: u32, dirt: u32)
     (color.map(|c| (c * shade).min(255.0)), alpha)
 }
 
-/// One row per block, three columns: top, side, bottom.
+/// One row per block, three columns: top, side, bottom. Only the icons are drawn from it.
 pub fn atlas(blocks: &[BlockType]) -> Image {
     let (width, height) = (TILE * 3, TILE * blocks.len().max(1) as u32);
     let dirt = soil_color(blocks);
@@ -189,10 +189,65 @@ pub fn atlas(blocks: &[BlockType]) -> Image {
     image
 }
 
-/// Where a block's face sits in the atlas, in pixels.
-pub fn tile_rect(row: usize, face: u32) -> Rect {
-    let min = Vec2::new((face * TILE) as f32, (row as u32 * TILE) as f32);
-    Rect::from_corners(min, min + Vec2::splat(TILE as f32))
+/// Size of one block picture in the icon sheet.
+const ICON: u32 = 32;
+
+/// One little cube per block, from the atlas pixels: top, left side and right side, shaded
+/// like the world. Row `i` of the sheet is block `i`.
+pub fn icons(atlas: &Image) -> Image {
+    let rows = atlas.height() / TILE;
+    let width = atlas.width();
+    let source = atlas.data.as_deref().unwrap_or(&[]);
+    let mut data = vec![0u8; (ICON * ICON * rows.max(1) * 4) as usize];
+    const K: f32 = 0.866_025_4;
+    for row in 0..rows {
+        for py in 0..ICON {
+            for px in 0..ICON {
+                let u = (px as f32 + 0.5 - ICON as f32 * 0.5) / (ICON as f32 * 0.5);
+                let v = (py as f32 + 0.5 - ICON as f32 * 0.5) / (ICON as f32 * 0.5);
+                // (shade, atlas column, across the face, down the face), whichever face this pixel is on.
+                let (s, t) = ((u / K + 2.0 * (v + 1.0)) * 0.5, (2.0 * (v + 1.0) - u / K) * 0.5);
+                let left = ((u + K) / K, v + 0.5 - 0.5 * ((u + K) / K));
+                let right = (u / K, v + 0.5 * (u / K));
+                let inside = |a: f32, b: f32| (0.0..1.0).contains(&a) && (0.0..1.0).contains(&b);
+                let (shade, face, a, b) = if inside(s, t) {
+                    (1.0, 0, s, t)
+                } else if u < 0.0 && inside(left.0, left.1) {
+                    (0.78, 1, left.0, left.1)
+                } else if u >= 0.0 && inside(right.0, right.1) {
+                    (0.58, 1, right.0, right.1)
+                } else {
+                    continue;
+                };
+                let (tx, ty) = ((a * TILE as f32) as u32, (b * TILE as f32) as u32);
+                let from = (((row * TILE + ty) * width + face * TILE + tx) * 4) as usize;
+                let Some(pixel) = source.get(from..from + 4) else { continue };
+                if pixel[3] == 0 {
+                    continue;
+                }
+                let at = (((row * ICON + py) * ICON + px) * 4) as usize;
+                data[at] = (pixel[0] as f32 * shade) as u8;
+                data[at + 1] = (pixel[1] as f32 * shade) as u8;
+                data[at + 2] = (pixel[2] as f32 * shade) as u8;
+                data[at + 3] = pixel[3];
+            }
+        }
+    }
+    let mut image = Image::new(
+        Extent3d { width: ICON, height: ICON * rows.max(1), depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    image
+}
+
+/// Where a block's cube sits in the icon sheet, in pixels.
+pub fn icon_rect(row: usize) -> Rect {
+    let min = Vec2::new(0.0, (row as u32 * ICON) as f32);
+    Rect::from_corners(min, min + Vec2::splat(ICON as f32))
 }
 
 /// Normal, atlas column, brightness (the shader shades by the sun's direction), corners (bottom-left, bottom-right, top-right, top-left).
@@ -735,6 +790,36 @@ pub fn chunk_mesh(area: &Area, blocks: &[BlockType]) -> ChunkMeshes {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn icons_show_a_cube_with_a_bright_top_and_darker_sides() {
+        let mut data = Vec::new();
+        for _ in 0..TILE {
+            for column in 0..3 {
+                let color: [u8; 4] = if column == 0 { [200, 0, 0, 255] } else { [0, 200, 0, 255] };
+                for _ in 0..TILE {
+                    data.extend_from_slice(&color);
+                }
+            }
+        }
+        let atlas = Image::new(
+            Extent3d { width: TILE * 3, height: TILE, depth_or_array_layers: 1 },
+            TextureDimension::D2,
+            data,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        let sheet = icons(&atlas);
+        let at = |x: u32, y: u32| -> [u8; 4] {
+            let from = ((y * ICON + x) * 4) as usize;
+            sheet.data.as_ref().unwrap()[from..from + 4].try_into().unwrap()
+        };
+        assert_eq!(at(16, 8), [200, 0, 0, 255]);
+        assert_eq!(at(8, 20), [0, 156, 0, 255]);
+        assert_eq!(at(24, 20), [0, 116, 0, 255]);
+        assert_eq!(at(0, 0)[3], 0);
+        assert_eq!(at(31, 31)[3], 0);
+    }
     use super::*;
 
     #[test]
