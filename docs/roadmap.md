@@ -9,7 +9,7 @@ The only roadmap. Sami assigns tasks; do not skip ahead. Multiple Claude workers
 2. Mod packages: folder format with logic, models, textures, sounds, manifest, load order, conflicts. **Done** (v0.13.0). Textures are used; models and sounds are stored and listed but unused until steps 3 and 6. Mods can be switched off per world on the Worlds screens.
 3. Entities and characters: one animated 3D character standing in the world (done: bare body, walk/jump/crouch animation, first and third person, avatar pieces from `.glb` files; see `docs/systems/character.md`). Then a checkpoint on phone performance and animation/UI effort in Bevy.
 4. Rules and events (death, respawn, damage).
-5. Items and inventory.
+5. Items and inventory. **Started** (blocks as items, hotbar, backpack, saved; see `systems/inventory.md`). Next: tools and other items, dropped items, then health and death (step 4), then crafting.
 6. Effects and sound.
 7. UI that mods can build or replace; the base menu becomes a mod.
 8. Safety limits per mod (memory, entities, effects).
@@ -32,7 +32,7 @@ Worlds screen: a list of worlds, New world and Edit forms with tabs (name, seed,
 Suggested by workers, not decided by Sami:
 
 - Horizon: an Auto mode by frame rate, a smooth blend between rings, showing player edits.
-- A pause menu with a way back to the menu and settings in game (today a world can only be left by restarting the app); a hotbar and inventory (the 9 slots are empty).
+- A pause menu with a way back to the menu and settings in game (today a world can only be left by restarting the app); 
 - Commands, next parts (see `systems/commands.md`): mods adding commands and command files (`/run`), then effect commands (`/particle`, `/fog`, `/sky`, `/fov`).
 - A mod hook for `Theme` (looks only, never settings logic).
 - Water shader (surface done, shore foam left); wind in the vertex shader; light that spreads from cave mouths.

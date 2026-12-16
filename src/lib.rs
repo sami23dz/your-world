@@ -24,7 +24,8 @@ mod controls;
 mod horizon;
 mod lighting;
 mod particles;
-mod material;
+mod inventory;
+pub mod material;
 mod menu;
 mod player;
 pub mod settings;
@@ -63,7 +64,7 @@ pub fn main() {
                     ..default()
                 }),
         )
-        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin, object_render::ObjectPlugin))
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin, object_render::ObjectPlugin, inventory::InventoryPlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<lighting::Quality>()

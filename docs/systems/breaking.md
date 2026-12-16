@@ -6,4 +6,5 @@ Outside Creative, breaking takes time: hold Break on a block and cracks grow ove
 - Crack art is original and drawn in code (`breaking::crack_pixels`), a 16x16 image per stage, shown on a slightly bigger cube around the targeted block (`CrackMark`, a plain unlit alpha material).
 - `GameMode` (resource, set from the world's mode when it loads) says whether breaking is instant. Survival and Hardcore are treated the same here.
 - Hold logic is in `player::edit_blocks`; mods still get `on_break` and can cancel.
-- Not done: breaking sound, block drops, tools that speed things up.
+- Survival collects the broken block into the inventory (see `inventory.md`).
+- Not done: breaking sound, dropped items lying in the world, tools that speed things up.
