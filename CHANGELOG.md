@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- New info screen: the "i" button (or F3, or Video setting Info screen) cycles Basic / Full / Off; Full shows exact position, chunk, facing, biome, time, block looked at, chunks loaded and GPU, like Minecraft's F3 (C1, asked by Sami; not checked on a phone)
 - New "Resolution" setting (100% to 50%): the 3D world is drawn smaller and stretched, the HUD stays sharp; phones start at 75% (C2, from the fps audit; not measured on a phone).
 - New Video setting Leaves: See-through or Solid. Solid leaves have no holes and hide faces behind them, about 26% fewer vertices in forest chunks (C1, asked by Sami)
 - Less CPU work per frame: the game no longer rewrites every chunk material each frame (leaf-wind timer and auto-quality did), which made Bevy re-check every chunk each frame; shaders now read Bevy's own clock (C2, from a code audit for low fps; not measured on a phone).

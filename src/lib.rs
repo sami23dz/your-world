@@ -21,6 +21,7 @@ pub mod world;
 mod console;
 mod controls;
 mod horizon;
+mod info;
 mod lighting;
 mod particles;
 mod material;
@@ -62,7 +63,7 @@ pub fn main() {
                     ..default()
                 }),
         )
-        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin, object_render::ObjectPlugin))
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin, object_render::ObjectPlugin, info::InfoPlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<lighting::Quality>()
@@ -116,7 +117,6 @@ pub fn main() {
                 stream::stream_chunks,
                 stream::hide_caves,
                 stream::auto_quality,
-                player::show_status.run_if(menu::playing),
                 controls::update_hud.run_if(menu::hud_visible),
                 save::autosave.run_if(menu::playing),
             )

@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use bevy::{
     core_pipeline::tonemapping::Tonemapping,
-    diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     prelude::*,
 };
 
@@ -82,7 +81,7 @@ pub fn setup(mut commands: Commands) {
         Visibility::Hidden,
         Text::default(),
         TextFont { font_size: FontSize::Px(13.0), ..default() },
-        TextShadow::default(),
+        TextShadow { offset: Vec2::splat(1.0), ..default() },
         Node { position_type: PositionType::Absolute, top: px(10), left: px(40), ..default() },
     ));
 }
@@ -234,45 +233,6 @@ pub fn load_world(
         **status = Visibility::Hidden;
         commands.insert_resource(Screen::Menu);
     }
-}
-
-pub fn show_status(
-    time: Res<Time>,
-    mut wait: Local<f32>,
-    diagnostics: Res<DiagnosticsStore>,
-    terrain: Res<Terrain>,
-    quality: Res<crate::lighting::Quality>,
-    rules: Res<Rules>,
-    player: Single<&Player>,
-    mut text: Single<&mut Text, With<Status>>,
-) {
-    *wait -= time.delta_secs();
-    if *wait > 0.0 {
-        return;
-    }
-    *wait = 0.5;
-    let fps = diagnostics
-        .get(&FrameTimeDiagnosticsPlugin::FPS)
-        .and_then(|d| d.smoothed())
-        .unwrap_or(0.0);
-    let p = player.feet.floor().as_ivec3();
-    let column = terrain.generator.column(p.x, p.z);
-    let skipped: Vec<_> = rules.0.report.iter().filter(|r| r.skipped.is_some()).map(|r| r.id.as_str()).collect();
-    let mods = if skipped.is_empty() {
-        String::new()
-    } else {
-        format!("\nMods skipped: {} (see mods-report.txt)", skipped.join(", "))
-    };
-    text.0 = format!(
-        "Seed {}   FPS {fps:.0}   View {}   Shadows {}\n{} {} {}   {:?}{mods}",
-        terrain.generator.seed,
-        terrain.view,
-        quality.name(),
-        p.x,
-        p.y,
-        p.z,
-        column.biome
-    );
 }
 
 pub fn move_player(
@@ -497,6 +457,19 @@ impl Player {
 
     pub fn feet(&self) -> Vec3 {
         self.feet
+    }
+
+    /// What the player is doing, for the info screen.
+    pub fn state_name(&self) -> &'static str {
+        if self.flying {
+            "flying"
+        } else if !self.grounded {
+            "in the air"
+        } else if self.height < STAND_HEIGHT {
+            "crouching"
+        } else {
+            "walking"
+        }
     }
 
     pub fn flying(&self) -> bool {
