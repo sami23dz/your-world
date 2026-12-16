@@ -22,8 +22,9 @@ const SKY: Color = Color::srgb(0.55, 0.77, 0.97);
 /// How often mods get to run their `on_tick`.
 const MOD_TICK: f32 = 0.1;
 
+/// A small cube picture of every block, for the hotbar and the bag.
 #[derive(Resource)]
-pub struct Atlas(pub Handle<Image>);
+pub struct Icons(pub Handle<Image>);
 
 #[derive(Component)]
 pub struct Status;
@@ -170,8 +171,7 @@ pub fn load_world(
     commands.insert_resource(crate::breaking::GameMode(info.mode));
     commands.insert_resource(crate::breaking::Cracking::default());
 
-    let atlas = images.add(render::atlas(&registry.blocks));
-    commands.insert_resource(Atlas(atlas));
+    commands.insert_resource(Icons(images.add(render::icons(&render::atlas(&registry.blocks)))));
     // Shading is baked into vertex colors: cheap on phones.
     let layers = images.add(render::layers(&registry.blocks));
     let (fog_start, fog_end) = fog_range(START_VIEW);
