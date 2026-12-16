@@ -4,6 +4,7 @@ One line per change, newest first. Add yours in the same PR as the change. The f
 
 ## Unreleased
 
+- New info screen: the "i" button (or F3, or Video setting Info screen) cycles Basic / Full / Off; Full shows exact position, chunk, facing, biome, time, block looked at, chunks loaded and GPU, like Minecraft's F3 (C1, asked by Sami; not checked on a phone)
 - Blocks show as little 3D cubes (top and two shaded sides) in the hotbar and bag instead of a flat texture (C2, asked by Sami).
 - The command line is now a chat: plain text is a message, `/` starts a command, recent messages fade over the game, and an on-screen keyboard makes typing work on phones (C3, asked by Sami).
 - Inventory: breaking a block in Survival puts it in your bag, placing uses it up; real hotbar with icons and counts, a Bag button and screen (Creative has a Blocks tab with infinite blocks); saved per world (C2).

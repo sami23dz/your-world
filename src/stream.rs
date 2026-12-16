@@ -92,6 +92,11 @@ impl Terrain {
     }
 
     /// Switches the Leaves setting and redraws what is on screen, a few chunks per frame.
+    /// Chunks being made, chunks being drawn up, and chunks on screen.
+    pub fn work(&self) -> (usize, usize, usize) {
+        (self.generating.len(), self.meshing.len(), self.shown.len())
+    }
+
     pub fn set_solid_leaves(&mut self, on: bool) {
         if self.solid_leaves != on {
             self.solid_leaves = on;

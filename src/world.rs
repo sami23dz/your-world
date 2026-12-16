@@ -193,6 +193,10 @@ impl World {
         self.chunks.retain(|&pos, _| keep(pos));
     }
 
+    pub fn chunk_count(&self) -> usize {
+        self.chunks.len()
+    }
+
     pub fn loaded(&self, pos: IVec2) -> bool {
         self.chunks.contains_key(&pos)
     }

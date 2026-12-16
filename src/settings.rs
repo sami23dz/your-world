@@ -36,7 +36,7 @@ pub const VIEW_STEPS: [i32; 13] = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32]
 /// Fractions of the screen resolution the 3D world is drawn at. Option 0 is full.
 pub const RENDER_SCALES: [f32; 5] = [1.0, 0.85, 0.75, 0.6, 0.5];
 
-pub const DEFS: [Def; 8] = [
+pub const DEFS: [Def; 9] = [
     Def {
         tab: Tab::Video,
         label: "View distance",
@@ -85,6 +85,14 @@ pub const DEFS: [Def; 8] = [
         get: |s| s.solid_leaves as usize,
         set: |s, i| s.solid_leaves = i == 1,
         text: |i| ["See-through", "Solid"][i].into(),
+    },
+    Def {
+        tab: Tab::Video,
+        label: "Info screen",
+        count: crate::info::LEVELS,
+        get: |s| s.info.min(crate::info::LEVELS - 1),
+        set: |s, i| s.info = i.min(crate::info::LEVELS - 1),
+        text: |i| ["Basic", "Full", "Off"][i].into(),
     },
     Def {
         tab: Tab::Controls,
@@ -192,12 +200,14 @@ pub struct Settings {
     pub invert_y: bool,
     /// Leaves are solid blocks without holes: less to draw.
     pub solid_leaves: bool,
+    /// 0 Basic, 1 Full, 2 Off: how much the info screen shows.
+    pub info: usize,
     pub layout: HudLayout,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { view: None, shadows: None, horizon: 2, scale: DEFAULT_SCALE, fov: 70.0, sensitivity: 1.0, invert_y: false, solid_leaves: false, layout: HudLayout::default() }
+        Settings { view: None, shadows: None, horizon: 2, scale: DEFAULT_SCALE, fov: 70.0, sensitivity: 1.0, invert_y: false, solid_leaves: false, info: 0, layout: HudLayout::default() }
     }
 }
 
@@ -216,7 +226,7 @@ impl Settings {
         out.push_str(&format!("view={}\n", self.view.map_or("auto".to_string(), |v| v.to_string())));
         out.push_str(&format!("shadows={}\n", self.shadows.map_or("auto", |v| ["off", "medium", "high"][v as usize])));
         out.push_str(&format!("horizon={}\nscale={}\n", self.horizon, self.scale));
-        out.push_str(&format!("fov={}\nsensitivity={}\ninvert_y={}\nsolid_leaves={}\n", self.fov, self.sensitivity, self.invert_y, self.solid_leaves));
+        out.push_str(&format!("fov={}\nsensitivity={}\ninvert_y={}\nsolid_leaves={}\ninfo={}\n", self.fov, self.sensitivity, self.invert_y, self.solid_leaves, self.info));
         for (i, item) in self.layout.items.iter().enumerate() {
             out.push_str(&format!("piece{i}={},{},{}\n", item.offset.x, item.offset.y, item.scale));
         }
@@ -253,6 +263,7 @@ impl Settings {
                 "sensitivity" => s.sensitivity = number(value).map_or(s.sensitivity, |v| v.clamp(0.25, 2.5)),
                 "invert_y" => s.invert_y = value == "true",
                 "solid_leaves" => s.solid_leaves = value == "true",
+                "info" => s.info = value.parse::<usize>().ok().filter(|&v| v < crate::info::LEVELS).unwrap_or(s.info),
                 key => {
                     let Some(i) = key.strip_prefix("piece").and_then(|n| n.parse::<usize>().ok()).filter(|&i| i < PIECES) else {
                         continue;
@@ -346,7 +357,7 @@ mod tests {
 
     #[test]
     fn settings_survive_saving() {
-        let mut s = Settings { view: Some(5), shadows: Some(2), horizon: 5, scale: 3, fov: 95.0, sensitivity: 1.75, invert_y: true, solid_leaves: true, ..default() };
+        let mut s = Settings { view: Some(5), shadows: Some(2), horizon: 5, scale: 3, fov: 95.0, sensitivity: 1.75, invert_y: true, solid_leaves: true, info: 1, ..default() };
         s.layout.move_to(2, Vec2::new(400.0, 250.0), SCREEN);
         s.layout.resize(3, 1.3, SCREEN);
         assert_eq!(Settings::from_text(&s.to_text()), s);
@@ -355,7 +366,7 @@ mod tests {
 
     #[test]
     fn bad_files_never_break_the_game() {
-        let s = Settings::from_text("view=99\nfov=NaN\nsensitivity=-4\nshadows=ultra\npiece1=1,2\npiece9=1,1,1\nnonsense\n=\ninvert_y=maybe\n");
+        let s = Settings::from_text("view=99\nfov=NaN\nsensitivity=-4\nshadows=ultra\npiece1=1,2\npiece9=1,1,1\nnonsense\n=\ninvert_y=maybe\ninfo=7\n");
         assert_eq!(s, Settings { sensitivity: 0.25, ..Settings::default() });
         let s = Settings::from_text("fov=500\nsensitivity=90\npiece0=-5,10,99\n");
         assert_eq!((s.fov, s.sensitivity), (110.0, 2.5));
