@@ -27,6 +27,8 @@ pub struct Intent {
     pub held: [bool; 5],
     pub pressed: [bool; 5],
     pub selected: usize,
+    /// The bag button was tapped this frame.
+    pub bag: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -35,6 +37,7 @@ enum Role {
     Look,
     Button(Action),
     Slot,
+    Bag,
 }
 
 #[derive(Resource, Default)]
@@ -47,8 +50,7 @@ pub struct StickBase;
 #[derive(Component)]
 pub struct Slot(usize);
 
-/// What each hotbar slot places. Empty until there is an inventory to fill it.
-pub const HOTBAR: [Option<u8>; 9] = [None; 9];
+use crate::inventory::{HOTBAR, Inventory};
 
 /// The layout piece of an action button (piece 0 is the stick).
 fn piece_of(action: Action) -> usize {
@@ -69,7 +71,16 @@ fn slot_at(point: Vec2, screen: Vec2, count: usize) -> Option<usize> {
     (inside && index < count).then_some(index)
 }
 
+/// The bag button sits just right of the hotbar.
+fn bag_at(point: Vec2, screen: Vec2, count: usize) -> bool {
+    let left = (screen.x - count as f32 * SLOT) * 0.5 + count as f32 * SLOT + 4.0;
+    point.y > screen.y - SLOT - 12.0 && point.x >= left && point.x < left + SLOT
+}
+
 fn role_for(point: Vec2, screen: Vec2, slots: usize, layout: &HudLayout) -> Option<Role> {
+    if bag_at(point, screen, slots) {
+        return Some(Role::Bag);
+    }
     if slot_at(point, screen, slots).is_some() {
         return Some(Role::Slot);
     }
@@ -92,6 +103,7 @@ pub fn release_input(mut intent: ResMut<Intent>, mut fingers: ResMut<Fingers>, m
     intent.look = Vec2::ZERO;
     intent.held = [false; 5];
     intent.pressed = [false; 5];
+    intent.bag = false;
     fingers.0.clear();
     cracking.reset();
 }
@@ -110,7 +122,7 @@ pub fn read_input(
     let layout = &settings.layout;
     // Look speed from the settings; inverting flips only the vertical direction.
     let look = Vec2::new(1.0, if settings.invert_y { -1.0 } else { 1.0 }) * LOOK_SPEED * settings.sensitivity;
-    let slots = HOTBAR.len();
+    let slots = HOTBAR;
     let was_held = intent.held;
     intent.movement = Vec2::ZERO;
     intent.look = Vec2::ZERO;
@@ -128,6 +140,7 @@ pub fn read_input(
             match role {
                 Role::Button(action) => tapped[action as usize] = true,
                 Role::Slot => intent.selected = slot_at(touch.position(), screen, slots).unwrap_or(0),
+                Role::Bag => intent.bag = true,
                 _ => {}
             }
         }
@@ -146,7 +159,7 @@ pub fn read_input(
                 intent.held[action as usize] = true;
                 intent.look += touch.delta() * look;
             }
-            Role::Slot => {}
+            Role::Slot | Role::Bag => {}
         }
     }
 
@@ -219,11 +232,12 @@ pub fn build_hud(
     atlas: Res<crate::player::Atlas>,
     settings: Res<Settings>,
     editing: Res<Editing>,
-    mut last: Local<Option<(Vec2, HudLayout, Editing)>>,
+    inventory: Res<Inventory>,
+    mut last: Local<Option<(Vec2, HudLayout, Editing, [Option<crate::inventory::Stack>; HOTBAR])>>,
 ) {
     let screen = Vec2::new(window.width(), window.height());
     let layout = &settings.layout;
-    let key = (screen, layout.clone(), *editing);
+    let key = (screen, layout.clone(), *editing, inventory.hotbar());
     if last.as_ref() == Some(&key) {
         return;
     }
@@ -246,8 +260,8 @@ pub fn build_hud(
                 TextColor(PARCHMENT),
             ));
         }
-        let left = (screen.x - HOTBAR.len() as f32 * SLOT) * 0.5;
-        for index in 0..HOTBAR.len() {
+        let left = (screen.x - HOTBAR as f32 * SLOT) * 0.5;
+        for index in 0..HOTBAR {
             hud.spawn((
                 Slot(index),
                 Node {
@@ -263,14 +277,43 @@ pub fn build_hud(
                 BorderColor::all(INK),
             ))
             .with_children(|slot| {
-                if let Some(id) = HOTBAR[index] {
+                if let Some(stack) = inventory.slots[index] {
                     slot.spawn((
-                        ImageNode::new(atlas.0.clone()).with_rect(crate::render::tile_rect(id as usize - 1, 1)),
+                        ImageNode::new(atlas.0.clone()).with_rect(crate::render::tile_rect(stack.id as usize - 1, 1)),
                         Node { width: percent(100), height: percent(100), ..default() },
+                        Pickable::IGNORE,
                     ));
+                    if stack.count > 1 {
+                        slot.spawn((
+                            Text::new(stack.count.to_string()),
+                            TextFont { font_size: FontSize::Px(13.0), ..default() },
+                            TextColor(PARCHMENT),
+                            TextShadow::default(),
+                            Node { position_type: PositionType::Absolute, right: px(1), bottom: px(-1), ..default() },
+                            Pickable::IGNORE,
+                        ));
+                    }
                 }
             });
         }
+        // The bag button opens the inventory.
+        hud.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(left + HOTBAR as f32 * SLOT + 6.0),
+                top: px(screen.y - SLOT - 8.0),
+                width: px(SLOT - 4.0),
+                height: px(SLOT - 4.0),
+                border: UiRect::all(px(2)),
+                border_radius: BorderRadius::all(px(8)),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(INK),
+            BorderColor::all(PARCHMENT),
+        ))
+        .with_child((Text::new("Bag"), TextFont { font_size: FontSize::Px(13.0), ..default() }, TextColor(PARCHMENT)));
         // Crosshair.
         hud.spawn(circle(screen * 0.5, 3.0, Color::WHITE, INK));
     });

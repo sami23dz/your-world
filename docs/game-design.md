@@ -34,6 +34,7 @@ Why: Sami wants a game where anything he or others imagine can be made, without 
 - First and third person. Modes: survival (crafting, health, hunger), creative, hardcore. Floating blocks (no block physics) for now.
 - Day is 10 minutes by default (a mod can change it). Planned: seasons, weather, 365-day years, no aging by default (mods can add aging and size changes).
 - Death: respawn, keeping or losing items by setting (mods can change it).
+- Survival loop (Sami, 2026-12-13): build order is items and inventory first, then health/damage/death, then crafting. Breaking is hold-to-break, tools make it faster. Crafting gets both a recipe list and a crafting grid. Hunger waits until there is food from creatures.
 - Block changes persist; water flows; caves have a soft warm player-following glow. Cave-mouth light spread, torches and other local light sources remain future work.
 - Biomes: plains, big-tree forests (trees from tiny to house-sized to tower-sized), mountains with cliffs, caves and snow, oceans, lakes. Desert (a huge golden desert), jungle and other real-world biomes. Biomes blend gradually into each other (Sami, 2026-12; replaces "clear biome borders").
 - World direction (Sami, 2026-12): semi-realistic but fantasy, with real rules like real rivers, oceans and climates; cinematic views; a tall world. First the land and trees; living things later.

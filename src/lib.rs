@@ -19,12 +19,14 @@ pub mod water;
 pub mod world;
 
 mod console;
+mod keyboard;
 mod controls;
 mod horizon;
 mod info;
 mod lighting;
 mod particles;
-mod material;
+mod inventory;
+pub mod material;
 mod menu;
 mod player;
 pub mod settings;
@@ -63,7 +65,7 @@ pub fn main() {
                     ..default()
                 }),
         )
-        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin, object_render::ObjectPlugin, info::InfoPlugin))
+        .add_plugins((FrameTimeDiagnosticsPlugin::default(), material::BlockMaterialPlugin, sky::SkyPlugin, particles::ParticlePlugin, console::ConsolePlugin, breaking::BreakingPlugin, character::CharacterPlugin, outfit::OutfitPlugin, object_render::ObjectPlugin, inventory::InventoryPlugin, info::InfoPlugin))
         .insert_resource(WinitSettings::game())
         .insert_resource(ClearColor(Color::srgb(0.55, 0.77, 0.97)))
         .init_resource::<lighting::Quality>()
