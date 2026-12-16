@@ -221,9 +221,9 @@ pub fn show(
     }
 }
 
-/// The HUD only shows while playing or being edited.
+/// The HUD only shows while playing or being edited; the chat hides it so its keys are not covered.
 pub fn sync_hud(screen: Res<Screen>, mut hud: Query<&mut Visibility, With<crate::controls::Hud>>) {
-    let want = if matches!(*screen, Screen::Playing | Screen::EditHud | Screen::Console) { Visibility::Inherited } else { Visibility::Hidden };
+    let want = if matches!(*screen, Screen::Playing | Screen::EditHud) { Visibility::Inherited } else { Visibility::Hidden };
     for mut visibility in &mut hud {
         visibility.set_if_neq(want);
     }

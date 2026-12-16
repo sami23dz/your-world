@@ -19,6 +19,7 @@ pub mod water;
 pub mod world;
 
 mod console;
+mod keyboard;
 mod controls;
 mod horizon;
 mod lighting;
