@@ -229,7 +229,7 @@ pub fn build_hud(
     mut commands: Commands,
     window: Single<&Window>,
     old: Query<Entity, With<Hud>>,
-    atlas: Res<crate::player::Atlas>,
+    icons: Res<crate::player::Icons>,
     settings: Res<Settings>,
     editing: Res<Editing>,
     inventory: Res<Inventory>,
@@ -279,7 +279,7 @@ pub fn build_hud(
             .with_children(|slot| {
                 if let Some(stack) = inventory.slots[index] {
                     slot.spawn((
-                        ImageNode::new(atlas.0.clone()).with_rect(crate::render::tile_rect(stack.id as usize - 1, 1)),
+                        ImageNode::new(icons.0.clone()).with_rect(crate::render::icon_rect(stack.id as usize - 1)),
                         Node { width: percent(100), height: percent(100), ..default() },
                         Pickable::IGNORE,
                     ));

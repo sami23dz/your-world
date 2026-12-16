@@ -10,7 +10,7 @@ use bevy::{prelude::*, ui_widgets::Activate, window::AppLifecycle};
 use crate::breaking::GameMode;
 use crate::controls::{Intent, PARCHMENT};
 use crate::menu::{Active, Screen, Theme, button, label, panel};
-use crate::player::Atlas;
+use crate::player::Icons;
 use crate::{Blocks, render, save};
 
 pub const HOTBAR: usize = 9;
@@ -313,9 +313,9 @@ fn tap(
     ui.rev += 1;
 }
 
-fn icon(atlas: &Atlas, id: u8, size: f32) -> impl Bundle {
+fn icon(icons: &Icons, id: u8, size: f32) -> impl Bundle {
     (
-        ImageNode::new(atlas.0.clone()).with_rect(render::tile_rect(id as usize - 1, 1)),
+        ImageNode::new(icons.0.clone()).with_rect(render::icon_rect(id as usize - 1)),
         Node { width: px(size), height: px(size), ..default() },
         Pickable::IGNORE,
     )
@@ -324,7 +324,7 @@ fn icon(atlas: &Atlas, id: u8, size: f32) -> impl Bundle {
 fn slot_button(
     row: &mut ChildSpawnerCommands,
     theme: &Theme,
-    atlas: &Atlas,
+    atlas: &Icons,
     inventory: &Inventory,
     ui: &InventoryUi,
     index: usize,
@@ -335,7 +335,7 @@ fn slot_button(
     }
     slot.with_children(|slot| {
         if let Some(stack) = inventory.slots[index] {
-            slot.spawn(icon(atlas, stack.id, 28.0));
+            slot.spawn(icon(atlas, stack.id, 32.0));
             if stack.count > 1 {
                 slot.spawn((
                     Text::new(stack.count.to_string()),
@@ -358,7 +358,7 @@ fn show(
     inventory: Res<Inventory>,
     mode: Res<GameMode>,
     theme: Res<Theme>,
-    atlas: Option<Res<Atlas>>,
+    atlas: Option<Res<Icons>>,
     blocks: Option<Res<Blocks>>,
     old: Query<Entity, With<InventoryScreen>>,
     mut shown: Local<Option<(bool, u32)>>,
@@ -407,7 +407,7 @@ fn show(
                     for chunk in ids.chunks(HOTBAR) {
                         panel.spawn(row_node.clone()).with_children(|row| {
                             for &id in chunk {
-                                row.spawn((button(theme, 40.0, 40.0), Tap::Pick(id))).with_child(icon(&atlas, id, 28.0));
+                                row.spawn((button(theme, 40.0, 40.0), Tap::Pick(id))).with_child(icon(&atlas, id, 32.0));
                             }
                         });
                     }
